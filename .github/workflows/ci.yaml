@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feature/**', 'bugfix/**', 'hotfix/**', 'refactor/**', 'chore/**', 'docs/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Verify clean-room policy (no reference project names)
+        run: uv run python scripts/check_clean_room.py --all
+
+      - name: Check formatting and lint
+        run: |
+          uv run ruff format --check src tests scripts
+          uv run ruff check src tests scripts
+          uv run isort --check-only src tests scripts
+
+      - name: Run test suite with >=90% coverage gate
+        run: uv run pytest -vv

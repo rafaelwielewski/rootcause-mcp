@@ -1,0 +1,37 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+
+# Coverage reports
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Local environment & configs
+.env
+.env.*
+!.env.example
+rootcause.local.yaml
+
+# Evaluation outputs
+evals/results/*
+!evals/results/.gitkeep
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
