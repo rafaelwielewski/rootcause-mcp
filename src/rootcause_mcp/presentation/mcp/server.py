@@ -38,7 +38,7 @@ from rootcause_mcp.presentation.factories.usecases import (
 
 SERVER_INSTRUCTIONS = (
     'Read-only production incident investigation server. '
-    'Recommended workflow: (1) call list_services to discover configured services and capabilities; '
+    'Recommended workflow: (1) read service://catalog or call list_services to discover configured services and capabilities; '
     '(2) call investigate_window for a fast multi-signal health snapshot; '
     '(3) drill down with inspect_trace, search_logs, list_error_groups, query_metrics, or list_deployments.'
 )
@@ -96,14 +96,28 @@ def create_mcp_server(
     extra_builders: dict[str, AdapterBuilder] | None = None,
 ) -> MCPServer[MCPContainer]:
     resolved_config = config if config is not None else load_app_config(config_path)
+    active_container: list[MCPContainer] = []
+
+    def _get_active_container() -> MCPContainer | None:
+        return active_container[0] if active_container else None
 
     @asynccontextmanager
     async def _lifespan(_server: MCPServer[MCPContainer]) -> AsyncIterator[MCPContainer]:
         if http_client is not None:
-            yield build_container(resolved_config, http_client, extra_builders=extra_builders)
+            container = build_container(resolved_config, http_client, extra_builders=extra_builders)
+            active_container.append(container)
+            try:
+                yield container
+            finally:
+                active_container.clear()
         else:
             async with httpx.AsyncClient(follow_redirects=True) as managed_client:
-                yield build_container(resolved_config, managed_client, extra_builders=extra_builders)
+                container = build_container(resolved_config, managed_client, extra_builders=extra_builders)
+                active_container.append(container)
+                try:
+                    yield container
+                finally:
+                    active_container.clear()
 
     server = MCPServer(
         'rootcause-mcp',
@@ -115,7 +129,11 @@ def create_mcp_server(
         lifespan=_lifespan,
     )
 
+    from rootcause_mcp.presentation.mcp.prompts import register_prompts
+    from rootcause_mcp.presentation.mcp.resources import register_resources
     from rootcause_mcp.presentation.mcp.tools import register_tools
 
     register_tools(server)
+    register_resources(server, _get_active_container)
+    register_prompts(server)
     return server

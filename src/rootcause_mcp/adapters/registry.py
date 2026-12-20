@@ -5,6 +5,7 @@ import httpx
 
 from rootcause_mcp.adapters.lgtm.adapter import LgtmAdapter
 from rootcause_mcp.common.errors import ConfigurationError
+from rootcause_mcp.common.log import logger
 from rootcause_mcp.common.settings import AppConfig, BackendConfig
 from rootcause_mcp.domain.contracts.telemetry_adapter import TelemetryAdapter
 
@@ -26,7 +27,14 @@ def discover_adapter_builders() -> dict[str, AdapterBuilder]:
     for ep in entry_points(group=ADAPTER_ENTRYPOINT_GROUP):
         if ep.name in builders:
             continue
-        loaded = ep.load()
+        try:
+            loaded = ep.load()
+        except Exception as exc:
+            logger.warning("Skipping adapter plugin '%s': failed to load entry point (%s).", ep.name, exc)
+            continue
+        if not callable(loaded):
+            logger.warning("Skipping adapter plugin '%s': entry point target is not callable.", ep.name)
+            continue
         builders[ep.name] = loaded
     return builders
 
@@ -49,5 +57,10 @@ def build_configured_adapters(
             raise ConfigurationError(
                 f"Unknown adapter type '{backend_cfg.type}' for backend '{backend_name}'. Available types: {available}.",
             )
-        instances[backend_name] = builder(backend_name, backend_cfg, http_client)
+        adapter = builder(backend_name, backend_cfg, http_client)
+        if not isinstance(adapter, TelemetryAdapter):
+            raise ConfigurationError(
+                f"Adapter builder for type '{backend_cfg.type}' returned {type(adapter).__name__}, expected TelemetryAdapter.",
+            )
+        instances[backend_name] = adapter
     return instances

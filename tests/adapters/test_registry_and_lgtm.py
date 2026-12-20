@@ -228,3 +228,97 @@ async def test_should_raise_configuration_error_when_registry_encounters_unknown
     async with httpx.AsyncClient() as client:
         with pytest.raises(ConfigurationError, match='Unknown adapter type'):
             build_configured_adapters(app_cfg, client)
+
+
+async def test_should_discover_plugin_class_and_factory_via_entry_points_while_skipping_broken_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    from rootcause_mcp.adapters import registry
+    from rootcause_mcp.common.enums import AdapterCapability
+    from rootcause_mcp.domain.contracts.telemetry_adapter import TelemetryAdapter
+
+    class CustomPluginAdapter(TelemetryAdapter):
+        def __init__(self, name: str, config: BackendConfig, http_client: httpx.AsyncClient) -> None:
+            super().__init__(name)
+            self.__config = config
+            self.__http_client = http_client
+
+        @property
+        def backend_type(self) -> str:
+            return self.__config.type
+
+        @property
+        def capabilities(self) -> frozenset[AdapterCapability]:
+            return frozenset({AdapterCapability.LOGS})
+
+        async def check_connectivity(self) -> bool:
+            return self.__http_client is not None
+
+    def custom_factory(name: str, config: BackendConfig, http_client: httpx.AsyncClient) -> TelemetryAdapter:
+        return CustomPluginAdapter(name=name, config=config, http_client=http_client)
+
+    class FakeEntryPoint:
+        def __init__(self, name: str, target: object | None = None, error: Exception | None = None) -> None:
+            self.name = name
+            self.__target = target
+            self.__error = error
+
+        def load(self) -> object:
+            if self.__error is not None:
+                raise self.__error
+            return self.__target
+
+    fake_eps = [
+        FakeEntryPoint('lgtm', target=CustomPluginAdapter),
+        FakeEntryPoint('plugin_cls', target=CustomPluginAdapter),
+        FakeEntryPoint('plugin_fn', target=custom_factory),
+        FakeEntryPoint('broken_ep', error=ImportError('missing optional SDK')),
+        FakeEntryPoint('not_callable_ep', target='not-a-callable'),
+    ]
+    monkeypatch.setattr(registry, 'entry_points', lambda *, group: fake_eps if group == registry.ADAPTER_ENTRYPOINT_GROUP else [])
+
+    app_cfg = AppConfig(
+        backends={
+            'from_class': BackendConfig(type='plugin_cls'),
+            'from_factory': BackendConfig(type='plugin_fn'),
+        },
+        services={
+            'svc': ServiceConfig(
+                backends=[
+                    ServiceBackendBindingConfig(backend='from_class'),
+                    ServiceBackendBindingConfig(backend='from_factory'),
+                ],
+            ),
+        },
+    )
+
+    # When
+    discovered = registry.discover_adapter_builders()
+    async with httpx.AsyncClient() as client:
+        adapters = build_configured_adapters(app_cfg, client)
+
+    # Then
+    assert discovered['lgtm'] is registry.BUILTIN_ADAPTER_BUILDERS['lgtm']
+    assert 'plugin_cls' in discovered
+    assert 'plugin_fn' in discovered
+    assert 'broken_ep' not in discovered
+    assert 'not_callable_ep' not in discovered
+    assert isinstance(adapters['from_class'], CustomPluginAdapter)
+    assert isinstance(adapters['from_factory'], CustomPluginAdapter)
+
+
+async def test_should_raise_configuration_error_when_plugin_builder_returns_non_adapter() -> None:
+    # Given
+    app_cfg = AppConfig(
+        backends={'bad_plugin': BackendConfig(type='bad_type')},
+        services={'svc': ServiceConfig(backends=[ServiceBackendBindingConfig(backend='bad_plugin')])},
+    )
+
+    def _invalid_builder(_name: str, _cfg: BackendConfig, _client: httpx.AsyncClient) -> object:
+        return {'not': 'an adapter'}
+
+    # When / Then
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ConfigurationError, match='expected TelemetryAdapter'):
+            build_configured_adapters(app_cfg, client, extra_builders={'bad_type': _invalid_builder})  # type: ignore[dict-item]
