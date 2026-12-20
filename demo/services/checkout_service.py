@@ -5,7 +5,7 @@ from common_otel import current_trace_id_hex, setup_service_telemetry
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
-from opentelemetry.trace import Status, StatusCode
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel
 
 app = FastAPI(title='checkout-service')
@@ -39,6 +39,10 @@ class PaymentSigningKeyError(RuntimeError):
     pass
 
 
+class PaymentGatewayTimeoutError(TimeoutError):
+    pass
+
+
 @app.get('/health')
 async def health() -> dict[str, str]:
     await logger.emit('INFO', 'GET /health status=ready', trace_id=current_trace_id_hex())
@@ -55,7 +59,7 @@ async def set_chaos(body: ChaosUpdate) -> dict[str, str]:
     STATE['scenario'] = body.scenario
     if body.version:
         STATE['version'] = body.version
-    elif body.scenario == 'normal':
+    elif body.scenario != 'bad_deploy':
         STATE['version'] = 'v1.4.1'
     return dict(STATE)
 
@@ -87,7 +91,34 @@ async def process_checkout(payload: CheckoutPayload) -> JSONResponse:
             content={'error': 'payment_signing_failed', 'detail': err_msg, 'version': current_version},
         )
 
-    with tracer.start_as_current_span('payment.authorize_gateway') as child_span:
+    if scenario == 'downstream_timeout':
+        timeout_ms = 2600
+        err_msg = (
+            f'PaymentGatewayTimeoutError: External payment gateway api.acquirer-payments.example '
+            f'timed out after {timeout_ms}ms during POST /v1/authorizations (order_id={payload.order_id})'
+        )
+        with tracer.start_as_current_span(
+            'http.client POST acquirer-payments/v1/authorizations',
+            kind=SpanKind.CLIENT,
+        ) as gw_span:
+            gw_span.set_attribute('peer.service', 'acquirer-payments-gateway')
+            gw_span.set_attribute('server.address', 'api.acquirer-payments.example')
+            gw_span.set_attribute('http.request.method', 'POST')
+            await asyncio.sleep(timeout_ms / 1000.0)
+            exc = PaymentGatewayTimeoutError(err_msg)
+            gw_span.record_exception(exc)
+            gw_span.set_status(Status(StatusCode.ERROR, err_msg))
+
+        server_span = trace.get_current_span()
+        server_span.set_status(Status(StatusCode.ERROR, err_msg))
+        await logger.emit('ERROR', err_msg, trace_id=trace_id)
+        return JSONResponse(
+            status_code=504,
+            content={'error': 'acquirer_gateway_timeout', 'detail': err_msg},
+        )
+
+    with tracer.start_as_current_span('payment.authorize_gateway', kind=SpanKind.CLIENT) as child_span:
+        child_span.set_attribute('peer.service', 'acquirer-payments-gateway')
         child_span.set_attribute('payment.method', payload.payment_method)
         child_span.set_attribute('service.version', current_version)
         await asyncio.sleep(random.uniform(0.025, 0.065))

@@ -97,6 +97,25 @@ class InvestigateWindowUsecase(Usecase):
             if len(sample_traces) >= 5:
                 break
 
+        max_p95_ms = max(
+            (s.summary_max or 0.0 for s in compact_metrics if s.metric_kind == MetricKind.LATENCY_P95),
+            default=0.0,
+        )
+        if not sample_traces and max_p95_ms >= 400.0:
+            slow_res = await self.__fan_out_service.query_service(
+                data.service,
+                AdapterCapability.TRACES,
+                lambda adapter, binding: adapter.search_trace_ids(
+                    binding.service_selector or data.service,
+                    time_window,
+                    min_duration_ms=int(max(300.0, max_p95_ms * 0.6)),
+                    limit=3,
+                ),
+            )
+            for tid in slow_res.items:
+                if tid not in sample_traces:
+                    sample_traces.append(tid)
+
         queried_backends = sorted(
             {
                 *errors_res.backends_queried,
@@ -284,19 +303,23 @@ class InvestigateWindowUsecase(Usecase):
 
         error_ratio_max = 0.0
         p95_delta_pct = 0.0
+        p95_max = 0.0
         throttle_max = 0.0
 
         for series in metrics:
             if series.metric_kind == MetricKind.ERROR_RATE and series.summary_max is not None:
                 error_ratio_max = max(error_ratio_max, series.summary_max)
-            elif series.metric_kind == MetricKind.LATENCY_P95 and series.baseline and series.baseline.delta_pct is not None:
-                p95_delta_pct = max(p95_delta_pct, series.baseline.delta_pct)
+            elif series.metric_kind == MetricKind.LATENCY_P95:
+                if series.summary_max is not None:
+                    p95_max = max(p95_max, series.summary_max)
+                if series.baseline and series.baseline.delta_pct is not None:
+                    p95_delta_pct = max(p95_delta_pct, series.baseline.delta_pct)
             elif series.metric_kind == MetricKind.THROTTLES and series.summary_max is not None:
                 throttle_max = max(throttle_max, series.summary_max)
 
         if has_critical_alert or error_ratio_max >= 0.05 or total_error_count >= 10:
             return HealthStatus.CRITICAL
-        if has_firing_alert or total_error_count > 0 or p95_delta_pct >= 100.0 or throttle_max > 0.0:
+        if has_firing_alert or total_error_count > 0 or p95_delta_pct >= 100.0 or p95_max >= 500.0 or throttle_max > 0.0:
             return HealthStatus.DEGRADED
         return HealthStatus.HEALTHY
 

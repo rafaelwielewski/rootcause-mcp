@@ -103,6 +103,17 @@ class TelemetryAdapter(ABC):
     async def get_trace(self, trace_id: str, *, window: TimeWindow | None = None) -> TraceSummary:
         raise UnsupportedCapabilityError(self.name, AdapterCapability.TRACES.value)
 
+    async def search_trace_ids(
+        self,
+        service_selector: str,
+        window: TimeWindow,
+        *,
+        min_duration_ms: int | None = None,
+        errors_only: bool = False,
+        limit: int = 5,
+    ) -> list[str]:
+        return []
+
     async def list_deployments(self, query: DeploymentQuery) -> list[DeploymentEvent]:
         raise UnsupportedCapabilityError(self.name, AdapterCapability.DEPLOYMENTS.value)
 

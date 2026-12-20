@@ -133,5 +133,22 @@ class LgtmAdapter(TelemetryAdapter):
     async def get_trace(self, trace_id: str, *, window: TimeWindow | None = None) -> TraceSummary:
         return await self.__tempo.get_trace(trace_id)
 
+    async def search_trace_ids(
+        self,
+        service_selector: str,
+        window: TimeWindow,
+        *,
+        min_duration_ms: int | None = None,
+        errors_only: bool = False,
+        limit: int = 5,
+    ) -> list[str]:
+        return await self.__tempo.search_trace_ids(
+            service_selector,
+            window,
+            min_duration_ms=min_duration_ms,
+            errors_only=errors_only,
+            limit=limit,
+        )
+
     async def list_deployments(self, query: DeploymentQuery) -> list[DeploymentEvent]:
         return await self.__grafana.list_deployments(query)

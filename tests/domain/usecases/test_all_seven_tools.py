@@ -198,3 +198,42 @@ async def test_should_expose_and_execute_all_seven_mcp_tools_over_client_session
     assert dep_res.structured_content['total_found'] == 1
 
     assert not_found_trc.is_error is True
+
+
+async def test_should_classify_degraded_and_fetch_slow_traces_when_p95_latency_spikes_with_zero_errors() -> None:
+    # Given
+    def slow_only_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == '/loki/api/v1/query_range':
+            return httpx.Response(200, json={'data': {'result': []}})
+        if path == '/api/annotations':
+            return httpx.Response(200, json=[])
+        if path == '/api/v1/query_range':
+            query_expr = request.url.params.get('query', '')
+            val = '1120.0' if 'histogram_quantile' in query_expr else '0.0'
+            return httpx.Response(
+                200,
+                json={'data': {'result': [{'metric': {}, 'values': [[1781532600, val], [1781532900, val]]}]}},
+            )
+        if path == '/api/search':
+            return httpx.Response(200, json={'traces': [{'traceID': '99887766554433221100aabbccddeeff'}]})
+        return httpx.Response(200, json={})
+
+    config = AppConfig(
+        backends={'local_lgtm': BackendConfig(type='lgtm')},
+        services={'inventory-service': ServiceConfig(backends=[ServiceBackendBindingConfig(backend='local_lgtm')])},
+    )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(slow_only_handler)) as mock_http:
+        server = create_mcp_server(config=config, http_client=mock_http)
+        from mcp.client import Client
+
+        # When
+        async with Client(server) as client:
+            res = await client.call_tool('investigate_window', {'service': 'inventory-service', 'window': '15m'})
+
+    # Then
+    assert res.structured_content is not None
+    assert res.structured_content['status'] == 'degraded'
+    assert res.structured_content['error_count'] == 0
+    assert res.structured_content['sample_trace_ids'] == ['99887766554433221100aabbccddeeff']

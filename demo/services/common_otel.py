@@ -114,7 +114,7 @@ def setup_service_telemetry(
 
     metric_reader = PeriodicExportingMetricReader(
         OTLPMetricExporter(endpoint=f'{otlp_base}/v1/metrics'),
-        export_interval_millis=5000,
+        export_interval_millis=2000,
     )
     http_duration_view = View(
         instrument_name='http.server.request.duration',

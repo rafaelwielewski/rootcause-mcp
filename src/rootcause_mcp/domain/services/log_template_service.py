@@ -116,6 +116,7 @@ class LogTemplateService:
                     'sample_message': lines[0] if lines else entry.message,
                     'sample_stacktrace': stacktrace,
                     'sample_trace_id': trace_id,
+                    'sample_trace_ts': entry.timestamp if trace_id else None,
                     'evidence': entry.evidence,
                 }
             else:
@@ -128,11 +129,22 @@ class LogTemplateService:
                     existing['severity'] = entry.severity
                 if existing['release'] is None and release is not None:
                     existing['release'] = release
-                if existing['sample_trace_id'] is None and trace_id is not None:
-                    existing['sample_trace_id'] = trace_id
+                if trace_id is not None:
+                    prev_ts = existing.get('sample_trace_ts')
+                    last_seen_ts = existing['last_seen']
+                    # Prefer a trace ID at least 3s older than last_seen so async span processors have flushed all services.
+                    if existing['sample_trace_id'] is None or (
+                        isinstance(prev_ts, type(entry.timestamp))
+                        and (last_seen_ts - prev_ts).total_seconds() < 3.0  # type: ignore[operator]
+                        and (last_seen_ts - entry.timestamp).total_seconds() >= 3.0  # type: ignore[operator]
+                    ):
+                        existing['sample_trace_id'] = trace_id
+                        existing['sample_trace_ts'] = entry.timestamp
                 if existing['sample_stacktrace'] is None and stacktrace is not None:
                     existing['sample_stacktrace'] = stacktrace
 
+        for payload in buckets.values():
+            payload.pop('sample_trace_ts', None)
         groups = [ErrorGroup.model_validate(payload) for payload in buckets.values()]
         groups.sort(key=lambda item: (-item.count, -item.last_seen.timestamp()))
         return groups

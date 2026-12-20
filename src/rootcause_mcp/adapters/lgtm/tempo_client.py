@@ -69,14 +69,28 @@ class TempoClient:
             raise AdapterAuthenticationError(self.__backend_name, f'Tempo returned HTTP {response.status_code}.')
         return response.status_code == 200
 
-    async def search_error_trace_ids(self, service_selector: str, window: TimeWindow, limit: int = 5) -> list[str]:
-        traceql = f'{{ resource.service.name = "{service_selector}" && status = error }}'
+    async def search_trace_ids(
+        self,
+        service_selector: str,
+        window: TimeWindow,
+        *,
+        min_duration_ms: int | None = None,
+        errors_only: bool = False,
+        limit: int = 5,
+    ) -> list[str]:
+        predicates = [f'resource.service.name = "{service_selector}"']
+        if errors_only:
+            predicates.append('status = error')
+        traceql = f'{{ {" && ".join(predicates)} }}'
         params: dict[str, str | int] = {
             'q': traceql,
             'start': int(window.start.timestamp()),
             'end': int(window.end.timestamp()),
             'limit': limit,
         }
+        if min_duration_ms is not None and min_duration_ms > 0:
+            params['minDuration'] = f'{min_duration_ms}ms'
+
         response = await self.__http_client.get(
             f'{self.__base_url}/api/search',
             params=params,
@@ -86,6 +100,9 @@ class TempoClient:
             return []
         traces = response.json().get('traces', []) or []
         return [str(item['traceID']).lower() for item in traces if 'traceID' in item]
+
+    async def search_error_trace_ids(self, service_selector: str, window: TimeWindow, limit: int = 5) -> list[str]:
+        return await self.search_trace_ids(service_selector, window, errors_only=True, limit=limit)
 
     async def get_trace(self, trace_id: str) -> TraceSummary:
         clean_trace_id = trace_id.strip().lower()
