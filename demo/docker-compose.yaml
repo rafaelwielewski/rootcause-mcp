@@ -1,0 +1,68 @@
+services:
+  otel-lgtm:
+    image: grafana/otel-lgtm:latest
+    ports:
+      - '3000:3000'
+      - '3100:3100'
+      - '3200:3200'
+      - '9090:9090'
+      - '4317:4317'
+      - '4318:4318'
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+
+  inventory-service:
+    build:
+      context: ./services
+    command: uvicorn inventory_service:app --host 0.0.0.0 --port 8083 --log-level warning
+    ports:
+      - '8083:8083'
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - LOKI_URL=http://otel-lgtm:3100
+    depends_on:
+      - otel-lgtm
+
+  checkout-service:
+    build:
+      context: ./services
+    command: uvicorn checkout_service:app --host 0.0.0.0 --port 8082 --log-level warning
+    ports:
+      - '8082:8082'
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - LOKI_URL=http://otel-lgtm:3100
+    depends_on:
+      - otel-lgtm
+
+  storefront-api:
+    build:
+      context: ./services
+    command: uvicorn storefront_api:app --host 0.0.0.0 --port 8081 --log-level warning
+    ports:
+      - '8081:8081'
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - LOKI_URL=http://otel-lgtm:3100
+      - INVENTORY_URL=http://inventory-service:8083
+      - CHECKOUT_URL=http://checkout-service:8082
+    depends_on:
+      - otel-lgtm
+      - inventory-service
+      - checkout-service
+
+  traffic-generator:
+    build:
+      context: ./services
+    command: python traffic_and_chaos.py --loop
+    environment:
+      - STOREFRONT_URL=http://storefront-api:8081
+      - CHECKOUT_URL=http://checkout-service:8082
+      - INVENTORY_URL=http://inventory-service:8083
+      - GRAFANA_URL=http://otel-lgtm:3000
+    depends_on:
+      - otel-lgtm
+      - storefront-api
+      - checkout-service
+      - inventory-service

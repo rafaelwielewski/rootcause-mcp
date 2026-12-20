@@ -139,7 +139,7 @@ def test_should_validate_config_and_show_version_via_cli(tmp_path: Path) -> None
 
     # When
     version_res = runner.invoke(app, ['--version'])
-    help_res = runner.invoke(app, [])
+    help_res = runner.invoke(app, ['--help'])
     valid_res = runner.invoke(app, ['validate-config', '--config', str(valid_config)])
     invalid_res = runner.invoke(app, ['validate-config', '--config', str(missing_config)])
 

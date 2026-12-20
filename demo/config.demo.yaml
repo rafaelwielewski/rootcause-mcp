@@ -1,0 +1,54 @@
+version: 1
+default_environment: production
+
+backends:
+  local_lgtm:
+    type: lgtm
+    timeout_seconds: 8.0
+    options:
+      grafana_url: ${GRAFANA_URL:-http://localhost:3000}
+      loki_url: ${LOKI_URL:-http://localhost:3100}
+      tempo_url: ${TEMPO_URL:-http://localhost:3200}
+      prometheus_url: ${PROMETHEUS_URL:-http://localhost:9090}
+
+services:
+  storefront-api:
+    environment: production
+    description: Public HTTP entrypoint handling catalog queries and customer order orchestration.
+    tags: [edge, customer-facing]
+    backends:
+      - backend: local_lgtm
+        service_selector: storefront-api
+
+  checkout-service:
+    environment: production
+    description: Order checkout processor, payment signing, and gateway authorization.
+    tags: [payments, critical]
+    backends:
+      - backend: local_lgtm
+        service_selector: checkout-service
+
+  inventory-service:
+    environment: production
+    description: Warehouse stock lookup and item reservation service.
+    tags: [warehouse, backend]
+    backends:
+      - backend: local_lgtm
+        service_selector: inventory-service
+
+noise_filter:
+  min_severity: info
+  drop_patterns:
+    - 'GET /health'
+    - 'GET /readyz'
+    - 'GET /metrics'
+  redact_patterns:
+    - '(?i)(authorization:\s*bearer\s+)[A-Za-z0-9._\-]+'
+    - '(?i)(api[_-]?key\s*[=:]\s*)[^\s,;]+'
+  deduplicate_templates: true
+
+response_budget:
+  max_items: 25
+  max_characters: 12000
+  max_stacktrace_lines: 12
+  max_message_length: 400

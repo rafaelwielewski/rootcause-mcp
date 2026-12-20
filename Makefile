@@ -16,13 +16,13 @@ clean-room:
 	@uv run python scripts/check_clean_room.py --all
 
 lint: clean-room
-	@uv run ruff format --check src tests scripts
-	@uv run ruff check src tests scripts
-	@uv run isort --check-only src tests scripts
+	@uv run ruff format --check src tests scripts demo
+	@uv run ruff check src tests scripts demo
+	@uv run isort --check-only src tests scripts demo
 
 format:
-	@uv run ruff format src tests scripts
-	@uv run isort src tests scripts
+	@uv run ruff format src tests scripts demo
+	@uv run isort src tests scripts demo
 
 pre-commit:
 	@uv run pre-commit run --all-files

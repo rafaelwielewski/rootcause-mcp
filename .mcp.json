@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "rootcause": {
+      "command": "uv",
+      "args": [
+        "run",
+        "rootcause-mcp",
+        "--config",
+        "demo/config.demo.yaml"
+      ]
+    }
+  }
+}
