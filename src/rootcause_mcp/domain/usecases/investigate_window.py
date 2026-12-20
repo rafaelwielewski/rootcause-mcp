@@ -23,6 +23,8 @@ from rootcause_mcp.domain.entities.investigation import WindowOverview
 from rootcause_mcp.domain.entities.metric import MetricSeries
 from rootcause_mcp.domain.services.fan_out_service import FanOutResult, FanOutService
 from rootcause_mcp.domain.services.log_template_service import LogTemplateService
+from rootcause_mcp.domain.services.noise_filter_service import NoiseFilterService
+from rootcause_mcp.domain.services.response_budget_service import ResponseBudgetService
 
 PRE_WINDOW_DEPLOY_LOOKBACK = timedelta(minutes=30)
 OVERVIEW_MAX_METRIC_POINTS = 12
@@ -41,9 +43,13 @@ class InvestigateWindowUsecase(Usecase):
         self,
         fan_out_service: FanOutService,
         template_service: LogTemplateService,
+        noise_filter_service: NoiseFilterService | None = None,
+        budget_service: ResponseBudgetService | None = None,
     ) -> None:
         self.__fan_out_service = fan_out_service
         self.__template_service = template_service
+        self.__noise_filter_service = noise_filter_service
+        self.__budget_service = budget_service
 
     async def execute(self, data: InvestigateWindowInput) -> WindowOverview:
         time_window = parse_time_window(
@@ -66,10 +72,17 @@ class InvestigateWindowUsecase(Usecase):
         )
 
         all_errors = [*errors_res.items, *fallback_logs_res.items]
+        if self.__noise_filter_service is not None:
+            all_errors = [self.__noise_filter_service.sanitize_error_group(g) for g in all_errors]
         all_errors.sort(key=lambda g: (-g.count, -g.last_seen.timestamp()))
         total_error_count = sum(group.count for group in all_errors)
-        truncated = len(all_errors) > data.top_errors_limit
-        top_errors = all_errors[: data.top_errors_limit]
+        if self.__budget_service is not None:
+            budgeted_errors = self.__budget_service.budget_error_groups(all_errors, limit=data.top_errors_limit)
+            top_errors = budgeted_errors.items
+            truncated = budgeted_errors.truncated
+        else:
+            truncated = len(all_errors) > data.top_errors_limit
+            top_errors = all_errors[: data.top_errors_limit]
 
         compact_metrics = [
             series.model_copy(update={'points': series.points[-OVERVIEW_MAX_METRIC_POINTS:]}) for series in metrics_res.items

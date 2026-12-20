@@ -11,19 +11,36 @@ from rootcause_mcp.adapters.registry import AdapterBuilder
 from rootcause_mcp.common.settings import AppConfig, load_app_config
 from rootcause_mcp.domain.contracts.telemetry_adapter import TelemetryAdapter
 from rootcause_mcp.domain.services.fan_out_service import FanOutService
+from rootcause_mcp.domain.services.noise_filter_service import NoiseFilterService
+from rootcause_mcp.domain.services.response_budget_service import ResponseBudgetService
+from rootcause_mcp.domain.usecases.inspect_trace import InspectTraceUsecase
 from rootcause_mcp.domain.usecases.investigate_window import InvestigateWindowUsecase
 from rootcause_mcp.domain.usecases.list_deployments import ListDeploymentsUsecase
+from rootcause_mcp.domain.usecases.list_error_groups import ListErrorGroupsUsecase
+from rootcause_mcp.domain.usecases.list_services import ListServicesUsecase
+from rootcause_mcp.domain.usecases.query_metrics import QueryMetricsUsecase
+from rootcause_mcp.domain.usecases.search_logs import SearchLogsUsecase
 from rootcause_mcp.presentation.factories.adapters import build_adapters
-from rootcause_mcp.presentation.factories.services import build_fan_out_service
+from rootcause_mcp.presentation.factories.services import (
+    build_fan_out_service,
+    build_noise_filter_service,
+    build_response_budget_service,
+)
 from rootcause_mcp.presentation.factories.usecases import (
+    build_inspect_trace_usecase,
     build_investigate_window_usecase,
     build_list_deployments_usecase,
+    build_list_error_groups_usecase,
+    build_list_services_usecase,
+    build_query_metrics_usecase,
+    build_search_logs_usecase,
 )
 
 SERVER_INSTRUCTIONS = (
     'Read-only production incident investigation server. '
-    'Start with investigate_window to get a multi-signal health snapshot (error groups, RED metrics, recent deployments, '
-    'and sample trace IDs) for a service, or list_deployments to check recent releases across services.'
+    'Recommended workflow: (1) call list_services to discover configured services and capabilities; '
+    '(2) call investigate_window for a fast multi-signal health snapshot; '
+    '(3) drill down with inspect_trace, search_logs, list_error_groups, query_metrics, or list_deployments.'
 )
 
 
@@ -33,7 +50,14 @@ class MCPContainer:
     http_client: httpx.AsyncClient
     adapters: dict[str, TelemetryAdapter]
     fan_out_service: FanOutService
+    noise_filter_service: NoiseFilterService
+    budget_service: ResponseBudgetService
+    list_services: ListServicesUsecase
     investigate_window: InvestigateWindowUsecase
+    search_logs: SearchLogsUsecase
+    list_error_groups: ListErrorGroupsUsecase
+    query_metrics: QueryMetricsUsecase
+    inspect_trace: InspectTraceUsecase
     list_deployments: ListDeploymentsUsecase
 
 
@@ -45,12 +69,21 @@ def build_container(
 ) -> MCPContainer:
     adapters = build_adapters(config, http_client, extra_builders=extra_builders)
     fan_out = build_fan_out_service(config, adapters)
+    noise_filter = build_noise_filter_service(config.noise_filter)
+    budget = build_response_budget_service(config.response_budget)
     return MCPContainer(
         config=config,
         http_client=http_client,
         adapters=adapters,
         fan_out_service=fan_out,
-        investigate_window=build_investigate_window_usecase(fan_out),
+        noise_filter_service=noise_filter,
+        budget_service=budget,
+        list_services=build_list_services_usecase(fan_out),
+        investigate_window=build_investigate_window_usecase(fan_out, noise_filter, budget),
+        search_logs=build_search_logs_usecase(fan_out, noise_filter, budget),
+        list_error_groups=build_list_error_groups_usecase(fan_out, noise_filter, budget),
+        query_metrics=build_query_metrics_usecase(fan_out, budget),
+        inspect_trace=build_inspect_trace_usecase(fan_out, noise_filter, budget),
         list_deployments=build_list_deployments_usecase(fan_out),
     )
 
