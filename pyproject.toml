@@ -71,6 +71,7 @@ lgtm = 'rootcause_mcp.adapters.lgtm.adapter:LgtmAdapter'
 gcp_logging = 'rootcause_mcp.adapters.gcp_logging.adapter:GcpLoggingAdapter'
 sentry = 'rootcause_mcp.adapters.sentry.adapter:SentryAdapter'
 aws_cloudwatch = 'rootcause_mcp.adapters.aws_cloudwatch.adapter:AwsCloudWatchAdapter'
+github = 'rootcause_mcp.adapters.github.adapter:GitHubAdapter'
 
 [dependency-groups]
 dev = [

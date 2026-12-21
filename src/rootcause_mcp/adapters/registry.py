@@ -5,6 +5,7 @@ import httpx
 
 from rootcause_mcp.adapters.aws_cloudwatch.adapter import AwsCloudWatchAdapter
 from rootcause_mcp.adapters.gcp_logging.adapter import GcpLoggingAdapter
+from rootcause_mcp.adapters.github.adapter import GitHubAdapter
 from rootcause_mcp.adapters.lgtm.adapter import LgtmAdapter
 from rootcause_mcp.adapters.sentry.adapter import SentryAdapter
 from rootcause_mcp.common.errors import ConfigurationError
@@ -32,11 +33,16 @@ def _build_aws_cloudwatch(name: str, config: BackendConfig, http_client: httpx.A
     return AwsCloudWatchAdapter(name=name, config=config, http_client=http_client)
 
 
+def _build_github(name: str, config: BackendConfig, http_client: httpx.AsyncClient) -> TelemetryAdapter:
+    return GitHubAdapter(name=name, config=config, http_client=http_client)
+
+
 BUILTIN_ADAPTER_BUILDERS: dict[str, AdapterBuilder] = {
     'lgtm': _build_lgtm,
     'gcp_logging': _build_gcp_logging,
     'sentry': _build_sentry,
     'aws_cloudwatch': _build_aws_cloudwatch,
+    'github': _build_github,
 }
 
 

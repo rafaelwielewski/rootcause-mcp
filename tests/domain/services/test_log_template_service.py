@@ -74,3 +74,48 @@ def test_should_normalize_variable_tokens_and_group_matching_error_logs() -> Non
     assert 'PaymentSigningKeyError' in grouped.title
     assert '<ID>' in grouped.template
     assert '<IP>' in grouped.template
+
+
+def test_should_group_python_tracebacks_by_final_exception_line_while_preserving_stacktrace() -> None:
+    # Given
+    sut = LogTemplateService()
+    tb_key_1 = (
+        'Traceback (most recent call last):\n'
+        '  File "/app/services/billing.py", line 42, in charge\n'
+        "    return data['merchant_id']\n"
+        "KeyError: 'merchant_id' for order_id=1111"
+    )
+    tb_key_2 = (
+        'Traceback (most recent call last):\n'
+        '  File "/app/services/billing.py", line 42, in charge\n'
+        "    return data['merchant_id']\n"
+        "KeyError: 'merchant_id' for order_id=9999"
+    )
+    tb_zero = (
+        'Traceback (most recent call last):\n'
+        '  File "/app/services/shipping.py", line 18, in ratio\n'
+        '    return total / weight\n'
+        'ZeroDivisionError: float division by zero'
+    )
+
+    entries = [
+        log_entry_stub(severity=Severity.ERROR, message=tb_key_1, template=None),
+        log_entry_stub(severity=Severity.ERROR, message=tb_key_2, template=None),
+        log_entry_stub(severity=Severity.ERROR, message=tb_zero, template=None),
+    ]
+
+    # When
+    groups = sut.group_error_logs(entries)
+
+    # Then
+    assert len(groups) == 2
+    assert groups[0].count == 2
+    assert 'KeyError' in groups[0].title
+    assert 'Traceback (most recent call last):' not in groups[0].title
+    assert groups[0].sample_stacktrace is not None
+    assert 'billing.py' in groups[0].sample_stacktrace
+
+    assert groups[1].count == 1
+    assert 'ZeroDivisionError' in groups[1].title
+    assert groups[1].sample_stacktrace is not None
+    assert 'shipping.py' in groups[1].sample_stacktrace

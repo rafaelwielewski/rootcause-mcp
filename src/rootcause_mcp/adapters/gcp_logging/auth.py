@@ -1,4 +1,6 @@
 import asyncio
+import subprocess
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -17,6 +19,65 @@ class StaticTokenProvider:
 
     async def __call__(self) -> str:
         return self.__token
+
+
+class GcloudCliTokenProvider:
+    def __init__(
+        self,
+        *,
+        backend_name: str,
+        account: str,
+        cache_ttl_seconds: int = 3000,
+    ) -> None:
+        cleaned = account.strip()
+        if not cleaned:
+            raise ConfigurationError('GCP gcloud_account cannot be empty when explicitly provided.')
+        self.__backend_name = backend_name
+        self.__account = cleaned
+        self.__cache_ttl_seconds = max(60, cache_ttl_seconds)
+        self.__cached_token: str | None = None
+        self.__expires_at: float = 0.0
+        self.__lock = asyncio.Lock()
+
+    def _fetch_token_sync(self) -> str:
+        proc = subprocess.run(
+            ['gcloud', 'auth', 'print-access-token', f'--account={self.__account}'],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()[:300]
+            raise AdapterAuthenticationError(
+                self.__backend_name,
+                f"Failed to print access token for gcloud account '{self.__account}': {err}",
+            )
+        token = proc.stdout.strip()
+        if not token:
+            raise AdapterAuthenticationError(
+                self.__backend_name,
+                f"gcloud returned an empty access token for account '{self.__account}'.",
+            )
+        return token
+
+    async def __call__(self) -> str:
+        async with self.__lock:
+            now = time.monotonic()
+            if self.__cached_token is not None and now < self.__expires_at:
+                return self.__cached_token
+            try:
+                token = await asyncio.to_thread(self._fetch_token_sync)
+            except AdapterAuthenticationError:
+                raise
+            except Exception as exc:
+                raise AdapterAuthenticationError(
+                    self.__backend_name,
+                    f"Failed to invoke gcloud CLI for account '{self.__account}': {exc}",
+                ) from exc
+            self.__cached_token = token
+            self.__expires_at = now + self.__cache_ttl_seconds
+            return token
 
 
 class GoogleAuthTokenProvider:

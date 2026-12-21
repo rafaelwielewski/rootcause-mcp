@@ -20,7 +20,9 @@ def register_prompts(server: MCPServer[MCPContainer]) -> None:
             f'call `list_deployments(service="{service}", window="6h")`.\n'
             f'4. Drill down into representative `sample_trace_ids` with `inspect_trace` and use `list_error_groups` / `search_logs` '
             'to confirm the failing component and exact error signature.\n'
-            '5. Summarize: root cause, blast radius (affected services), concrete evidence (trace IDs, error templates, '
+            '5. If stacktraces identify a failing file/line or deployments pinpoint a suspect `commit_sha`, inspect the code '
+            'or commit diff in your local workspace or code-host MCP (using the service `repository` metadata if configured).\n'
+            '6. Summarize: root cause, blast radius (affected services), concrete evidence (trace IDs, error templates, '
             'deployment version/commit/timestamp), and recommended mitigation (rollback vs. configuration/code fix).'
         )
 

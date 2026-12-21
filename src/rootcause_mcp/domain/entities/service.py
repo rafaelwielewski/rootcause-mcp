@@ -18,6 +18,7 @@ class ServiceDescriptor(BaseModel):
     environment: str
     description: str = ''
     owner: str | None = None
+    repository: str | None = None
     tags: list[str] = Field(default_factory=list)
     backends: list[BackendBinding] = Field(default_factory=list)
     capabilities: list[AdapterCapability] = Field(default_factory=list)

@@ -74,6 +74,7 @@ class FanOutService:
                     environment=resolved_env,
                     description=svc_cfg.description,
                     owner=svc_cfg.owner,
+                    repository=svc_cfg.repository,
                     tags=svc_cfg.tags,
                     backends=bindings,
                     capabilities=sorted(merged_caps, key=lambda c: c.value),

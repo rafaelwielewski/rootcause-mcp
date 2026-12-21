@@ -2,7 +2,12 @@ from typing import Any
 
 import httpx
 
-from rootcause_mcp.adapters.gcp_logging.auth import GoogleAuthTokenProvider, StaticTokenProvider, TokenProvider
+from rootcause_mcp.adapters.gcp_logging.auth import (
+    GcloudCliTokenProvider,
+    GoogleAuthTokenProvider,
+    StaticTokenProvider,
+    TokenProvider,
+)
 from rootcause_mcp.adapters.gcp_logging.client import GcpLoggingClient
 from rootcause_mcp.common.enums import AdapterCapability, Severity
 from rootcause_mcp.common.errors import ConfigurationError
@@ -50,6 +55,8 @@ class GcpLoggingAdapter(TelemetryAdapter):
             resolved_provider = token_provider
         elif isinstance(opts.get('auth_token'), str) and opts['auth_token'].strip():
             resolved_provider = StaticTokenProvider(opts['auth_token'])
+        elif isinstance(opts.get('gcloud_account'), str) and opts['gcloud_account'].strip():
+            resolved_provider = GcloudCliTokenProvider(backend_name=name, account=opts['gcloud_account'])
         else:
             resolved_provider = GoogleAuthTokenProvider(
                 backend_name=name,

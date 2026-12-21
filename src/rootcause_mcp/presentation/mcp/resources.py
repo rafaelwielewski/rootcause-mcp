@@ -38,6 +38,7 @@ def _serialize_service_topology(container: MCPContainer, service_name: str) -> s
         'environment': container.fan_out_service.resolve_service_environment(service_name),
         'description': service_cfg.description,
         'owner': service_cfg.owner,
+        'repository': service_cfg.repository,
         'tags': list(service_cfg.tags),
         'capabilities': sorted(all_capabilities),
         'bindings': bindings_payload,

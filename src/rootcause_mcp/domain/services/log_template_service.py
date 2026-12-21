@@ -56,9 +56,18 @@ class LogTemplateService:
         match = SEMVER_PATTERN.search(message)
         return match.group(1) if match else None
 
+    def extract_headline(self, message: str) -> str:
+        non_empty = [line.strip() for line in message.splitlines() if line.strip()]
+        if not non_empty:
+            return message
+        first_line = non_empty[0]
+        if first_line.startswith('Traceback (most recent call last):') and len(non_empty) > 1:
+            return non_empty[-1]
+        return first_line
+
     def normalize_template(self, message: str) -> str:
-        first_line = message.splitlines()[0].strip() if message.strip() else message
-        normalized = ISO_TS_SUB.sub('<TS>', first_line)
+        headline = self.extract_headline(message)
+        normalized = ISO_TS_SUB.sub('<TS>', headline)
         normalized = TRACE_KV_SUB.sub(r'\1<HEX>', normalized)
         normalized = SPAN_KV_SUB.sub(r'\1<HEX>', normalized)
         normalized = UUID_SUB.sub('<UUID>', normalized)
@@ -98,7 +107,12 @@ class LogTemplateService:
                 else (str(entry.attributes['version']) if 'version' in entry.attributes else self.extract_version(entry.message))
             )
             lines = entry.message.splitlines()
-            stacktrace = '\n'.join(lines[1:]) if len(lines) > 1 else None
+            headline = self.extract_headline(entry.message)
+            is_traceback = bool(lines) and lines[0].strip().startswith('Traceback (most recent call last):')
+            if is_traceback:
+                stacktrace: str | None = entry.message
+            else:
+                stacktrace = '\n'.join(lines[1:]) if len(lines) > 1 else None
 
             existing = buckets.get(fingerprint)
             if existing is None:
@@ -113,7 +127,7 @@ class LogTemplateService:
                     'last_seen': entry.timestamp,
                     'severity': entry.severity,
                     'release': release,
-                    'sample_message': lines[0] if lines else entry.message,
+                    'sample_message': headline if lines else entry.message,
                     'sample_stacktrace': stacktrace,
                     'sample_trace_id': trace_id,
                     'sample_trace_ts': entry.timestamp if trace_id else None,

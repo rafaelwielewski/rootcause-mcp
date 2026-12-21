@@ -374,3 +374,49 @@ async def test_should_investigate_gcp_logging_service_end_to_end_via_mcp_server(
     assert errors.is_error is not True
     assert errors.structured_content is not None
     assert errors.structured_content['total_groups'] == 2
+
+
+async def test_should_acquire_and_cache_token_via_gcloud_cli_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given
+    from rootcause_mcp.adapters.gcp_logging import auth as gcp_auth
+
+    calls: list[list[str]] = []
+
+    class FakeProc:
+        def __init__(self, returncode: int, stdout: str = '', stderr: str = '') -> None:
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def _fake_run(cmd: list[str], **_kwargs: Any) -> FakeProc:
+        calls.append(cmd)
+        if '--account=broken@proj.iam.gserviceaccount.com' in cmd:
+            return FakeProc(1, stderr='not authenticated')
+        return FakeProc(0, stdout='ya29.cached-token\n')
+
+    monkeypatch.setattr(gcp_auth.subprocess, 'run', _fake_run)
+    provider = gcp_auth.GcloudCliTokenProvider(
+        backend_name='gcp_prod',
+        account='readonly@proj.iam.gserviceaccount.com',
+        cache_ttl_seconds=3000,
+    )
+    failing_provider = gcp_auth.GcloudCliTokenProvider(
+        backend_name='gcp_prod',
+        account='broken@proj.iam.gserviceaccount.com',
+    )
+
+    # When
+    first = await provider()
+    second = await provider()
+
+    # Then
+    assert first == 'ya29.cached-token'
+    assert second == 'ya29.cached-token'
+    assert len(calls) == 1
+    assert calls[0] == ['gcloud', 'auth', 'print-access-token', '--account=readonly@proj.iam.gserviceaccount.com']
+
+    with pytest.raises(AdapterAuthenticationError, match='not authenticated'):
+        await failing_provider()
+
+    with pytest.raises(ConfigurationError, match='gcloud_account'):
+        gcp_auth.GcloudCliTokenProvider(backend_name='gcp_prod', account='  ')

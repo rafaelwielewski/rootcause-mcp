@@ -54,10 +54,11 @@ flowchart LR
 
     subgraph Backends["Observability & Deployment Backends (Read-Only)"]
         LGTM["Grafana LGTM Adapter (Ready)<br/>Loki · Tempo · Prometheus · Grafana Annotations"]
-        GCP["GCP Cloud Logging Adapter (Ready)<br/>Cloud Logging REST v2 (ADC / logging.read)"]
+        GCP["GCP Cloud Logging Adapter (Ready)<br/>Cloud Logging REST v2 (ADC / gcloud_account)"]
         Sentry["Sentry Adapter (Ready)<br/>Issues · Latest Events · Releases"]
         AWS["AWS CloudWatch Adapter (Ready)<br/>Logs · API GW Access Logs · Metrics · Alarms"]
-        Future["Planned / Custom Plugins<br/>GitHub Actions Deployments"]
+        GH["GitHub Deployments Adapter (Ready)<br/>Actions Runs · Releases · Deployments API"]
+        Plugins["Custom Plugins via entry_points<br/>GitLab · Octopus · ArgoCD · Datadog · Elastic · ..."]
     end
 
     Client <-->|"MCP stdio / Streamable HTTP + OAuth 2.0"| Surface
@@ -65,7 +66,8 @@ flowchart LR
     Registry -->|"httpx.AsyncClient + logging.read"| GCP
     Registry -->|"httpx.AsyncClient + Bearer"| Sentry
     Registry -->|"boto3 (to_thread, read-only)"| AWS
-    Registry -.->|"Plugin contract"| Future
+    Registry -->|"httpx.AsyncClient + Bearer"| GH
+    Registry -.->|"Plugin contract"| Plugins
 ```
 
 ---
@@ -217,8 +219,9 @@ Every tool is annotated with `readOnlyHint=True`, `destructiveHint=False`, `idem
 | **GCP Cloud Logging** (REST v2, ADC `logging.read` via `[gcp]` extra or env token) | `gcp_logging` | `logs`, `errors` | **Ready** |
 | **Sentry** (Cloud & Self-Hosted: issues, latest event stacktraces/traces, releases) | `sentry` | `errors`, `deployments` (releases) | **Ready** |
 | **AWS CloudWatch** (Lambda logs, API Gateway access logs, Metrics, Alarms via `[aws]` extra) | `aws_cloudwatch` | `logs`, `errors`, `metrics`, `alerts` | **Ready** |
-| **GitHub Actions Deployments** (read-only) | `github_actions` | `deployments` | Planned |
+| **GitHub Deployments** (read-only: Actions workflow runs, Releases with notes, Deployments API) | `github` | `deployments` | **Ready** |
 | **Remote Streamable HTTP + OAuth 2.0** (RFC 9728 metadata, RFC 7662 introspection, JWKS JWT, static bearer) | — | Hosted MCP HTTP transport + `/healthz` | **Ready** |
+| **External Plugins** (GitLab, Octopus Deploy, ArgoCD, Datadog, Cloud Monitoring, Elastic, PagerDuty, …) | *custom* | Any subset of capabilities via `entry_points` | **Extensible** |
 
 ---
 

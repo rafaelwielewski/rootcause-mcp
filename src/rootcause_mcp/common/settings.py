@@ -60,6 +60,7 @@ class ServiceConfig(BaseModel):
     environment: str | None = None
     description: str = ''
     owner: str | None = None
+    repository: str | None = None
     tags: list[str] = Field(default_factory=list)
     backends: list[ServiceBackendBindingConfig] = Field(min_length=1)
 
@@ -79,6 +80,7 @@ class NoiseFilterConfig(BaseModel):
         default_factory=lambda: [
             r'(?i)(authorization:\s*bearer\s+)[A-Za-z0-9._\-]+',
             r'(?i)(api[_-]?key\s*[=:]\s*)[^\s,;]+',
+            r"""(?i)(['"](?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)['"]\s*:\s*['"])[^'"]+""",
         ],
     )
     deduplicate_templates: bool = True

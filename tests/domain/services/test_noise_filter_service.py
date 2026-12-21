@@ -72,3 +72,26 @@ def test_should_drop_info_healthchecks_preserve_error_healthchecks_redact_secret
     assert 'sk_live_' not in sanitized_group.sample_message
     assert sanitized_group.sample_stacktrace is not None
     assert 'tok_abc' not in sanitized_group.sample_stacktrace
+
+
+def test_should_redact_python_dict_and_json_header_secrets_with_default_config() -> None:
+    # Given
+    sut = NoiseFilterService(config=NoiseFilterConfig(), template_service=LogTemplateService())
+    python_headers = "Headers({'authorization': 'Bearer eyJhbGciOiJIUzI1NiJ9', 'cookie': 'session=abc123', 'host': 'api.example.com'})"
+    json_headers = '{"x-api-key": "sk_live_secret999", "x-auth-token": "tok_xyz", "user": "alice"}'
+
+    # When
+    redacted_py = sut.redact_text(python_headers)
+    redacted_json = sut.redact_text(json_headers)
+
+    # Then
+    assert 'eyJhbGciOiJIUzI1NiJ9' not in redacted_py
+    assert 'session=abc123' not in redacted_py
+    assert "'authorization': '[REDACTED]'" in redacted_py
+    assert "'cookie': '[REDACTED]'" in redacted_py
+    assert 'api.example.com' in redacted_py
+
+    assert 'sk_live_secret999' not in redacted_json
+    assert 'tok_xyz' not in redacted_json
+    assert '"x-api-key": "[REDACTED]"' in redacted_json
+    assert '"user": "alice"' in redacted_json
