@@ -3,6 +3,7 @@ from importlib.metadata import entry_points
 
 import httpx
 
+from rootcause_mcp.adapters.aws_cloudwatch.adapter import AwsCloudWatchAdapter
 from rootcause_mcp.adapters.gcp_logging.adapter import GcpLoggingAdapter
 from rootcause_mcp.adapters.lgtm.adapter import LgtmAdapter
 from rootcause_mcp.adapters.sentry.adapter import SentryAdapter
@@ -27,10 +28,15 @@ def _build_sentry(name: str, config: BackendConfig, http_client: httpx.AsyncClie
     return SentryAdapter(name=name, config=config, http_client=http_client)
 
 
+def _build_aws_cloudwatch(name: str, config: BackendConfig, http_client: httpx.AsyncClient) -> TelemetryAdapter:
+    return AwsCloudWatchAdapter(name=name, config=config, http_client=http_client)
+
+
 BUILTIN_ADAPTER_BUILDERS: dict[str, AdapterBuilder] = {
     'lgtm': _build_lgtm,
     'gcp_logging': _build_gcp_logging,
     'sentry': _build_sentry,
+    'aws_cloudwatch': _build_aws_cloudwatch,
 }
 
 

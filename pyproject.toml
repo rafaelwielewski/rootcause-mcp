@@ -37,6 +37,9 @@ eval = [
 gcp = [
     'google-auth>=2.35.0',
 ]
+aws = [
+    'boto3>=1.35.0',
+]
 
 [project.urls]
 Homepage = 'https://github.com/rafaelwielewski/rootcause-mcp'
@@ -50,6 +53,7 @@ rootcause-mcp = 'rootcause_mcp.presentation.cli.main:app'
 lgtm = 'rootcause_mcp.adapters.lgtm.adapter:LgtmAdapter'
 gcp_logging = 'rootcause_mcp.adapters.gcp_logging.adapter:GcpLoggingAdapter'
 sentry = 'rootcause_mcp.adapters.sentry.adapter:SentryAdapter'
+aws_cloudwatch = 'rootcause_mcp.adapters.aws_cloudwatch.adapter:AwsCloudWatchAdapter'
 
 [dependency-groups]
 dev = [
