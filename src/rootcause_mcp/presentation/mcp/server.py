@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+from mcp.server.auth.provider import TokenVerifier
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 
 from rootcause_mcp import __version__
@@ -94,6 +96,8 @@ def create_mcp_server(
     config_path: Path | str | None = None,
     http_client: httpx.AsyncClient | None = None,
     extra_builders: dict[str, AdapterBuilder] | None = None,
+    auth: AuthSettings | None = None,
+    token_verifier: TokenVerifier | None = None,
 ) -> MCPServer[MCPContainer]:
     resolved_config = config if config is not None else load_app_config(config_path)
     active_container: list[MCPContainer] = []
@@ -127,6 +131,8 @@ def create_mcp_server(
         version=__version__,
         log_level='WARNING',
         lifespan=_lifespan,
+        auth=auth,
+        token_verifier=token_verifier,
     )
 
     from rootcause_mcp.presentation.mcp.prompts import register_prompts

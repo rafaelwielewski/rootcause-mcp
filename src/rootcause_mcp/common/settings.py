@@ -3,7 +3,7 @@ import re
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -103,6 +103,26 @@ class ResponseBudgetConfig(BaseModel):
     max_message_length: int = Field(default=400, ge=50, le=5000)
 
 
+class RemoteAuthConfig(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    mode: Literal['none', 'static_bearer', 'oauth_introspection', 'jwt_jwks'] = 'none'
+    issuer_url: str | None = None
+    resource_server_url: str | None = None
+    required_scopes: list[str] = Field(default_factory=lambda: ['rootcause:read'])
+    validate_token_resource: bool = True
+    bearer_tokens: list[str] = Field(default_factory=list)
+    introspection_url: str | None = None
+    client_id: str | None = None
+    client_secret: str | None = None
+    cache_ttl_seconds: int = Field(default=60, ge=0, le=3600)
+    jwks_url: str | None = None
+    audience: str | None = None
+    algorithms: list[str] = Field(default_factory=lambda: ['RS256', 'ES256'])
+    allowed_hosts: list[str] = Field(default_factory=list)
+    allowed_origins: list[str] = Field(default_factory=list)
+
+
 class AppConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -112,6 +132,7 @@ class AppConfig(BaseModel):
     services: dict[str, ServiceConfig] = Field(min_length=1)
     noise_filter: NoiseFilterConfig = Field(default_factory=NoiseFilterConfig)
     response_budget: ResponseBudgetConfig = Field(default_factory=ResponseBudgetConfig)
+    auth: RemoteAuthConfig = Field(default_factory=RemoteAuthConfig)
 
     @model_validator(mode='after')
     def _validate_service_backend_references(self) -> 'AppConfig':

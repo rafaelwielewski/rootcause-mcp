@@ -36,6 +36,34 @@ def _run_stdio_server(config_path: Path | None) -> None:
     server.run(transport='stdio')
 
 
+def _run_http_server(
+    config_path: Path | None,
+    *,
+    host: str,
+    port: int,
+    path: str,
+    stateless: bool,
+) -> None:
+    import uvicorn
+
+    from rootcause_mcp.presentation.mcp.http_app import create_streamable_http_app
+
+    settings = get_runtime_settings()
+    configure_stderr_logger(settings.log_level)
+    try:
+        asgi_app = create_streamable_http_app(
+            config_path=config_path,
+            host=host,
+            path=path,
+            stateless=stateless,
+        )
+    except ConfigurationError as exc:
+        typer.echo(f'Configuration error: {exc.message}', err=True)
+        raise typer.Exit(code=1) from exc
+
+    uvicorn.run(asgi_app, host=host, port=port, log_level=settings.log_level.lower())
+
+
 @app.callback(invoke_without_command=True)
 def main_callback(
     ctx: typer.Context,
@@ -58,8 +86,35 @@ def serve_command(
         Path | None,
         typer.Option('--config', '-c', help='Path to rootcause YAML configuration file.'),
     ] = None,
+    transport: Annotated[
+        str,
+        typer.Option('--transport', '-t', help="MCP transport: 'stdio' (local) or 'streamable-http' (remote)."),
+    ] = 'stdio',
+    host: Annotated[
+        str,
+        typer.Option('--host', help='Bind host when using streamable-http transport.'),
+    ] = '127.0.0.1',
+    port: Annotated[
+        int,
+        typer.Option('--port', help='Bind port when using streamable-http transport.'),
+    ] = 8000,
+    path: Annotated[
+        str,
+        typer.Option('--path', help='HTTP mount path for MCP Streamable HTTP endpoint.'),
+    ] = '/mcp',
+    stateless: Annotated[
+        bool,
+        typer.Option('--stateless/--stateful', help='Use stateless HTTP mode (recommended behind cloud load balancers).'),
+    ] = True,
 ) -> None:
-    _run_stdio_server(config)
+    if transport == 'stdio':
+        _run_stdio_server(config)
+        return
+    if transport == 'streamable-http':
+        _run_http_server(config, host=host, port=port, path=path, stateless=stateless)
+        return
+    typer.echo(f"Unsupported transport '{transport}'. Expected 'stdio' or 'streamable-http'.", err=True)
+    raise typer.Exit(code=2)
 
 
 @app.command('validate-config')
