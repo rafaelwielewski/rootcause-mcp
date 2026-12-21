@@ -1,9 +1,319 @@
 # rootcause-mcp
 
-> OpenTelemetry standardizes telemetry ingestion; `rootcause-mcp` standardizes incident investigation.
+> **OpenTelemetry standardized how we emit telemetry. `rootcause-mcp` standardizes how AI agents query it.**
 
-`rootcause-mcp` is a read-only [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server in Python for investigating production incidents across logs, errors, metrics, traces, and deployments in one or multiple observability backends simultaneously.
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![MCP](https://img.shields.io/badge/MCP-2.x%20Read--Only-6B46C1)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2EA44F)](LICENSE)
+[![Coverage](https://img.shields.io/badge/coverage-%E2%89%A590%25-2EA44F)](#development)
 
-## Status
+**`rootcause-mcp`** is a strictly **read-only** Model Context Protocol (MCP) server in Python for production incident investigation. It fans out across one or more observability backends in parallel, normalizes logs, error groups, metrics, distributed traces, and deployments into a unified schema, strips operational noise, enforces strict response budgets, and degrades gracefully when a backend lacks a signal or times out.
 
-Stage 1 in active development.
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="rootcause-mcp live incident triage demo" width="900" />
+</p>
+
+---
+
+## Why `rootcause-mcp`?
+
+Real production environments rarely have a single clean JSON telemetry pipe:
+
+- **Fragmented backends:** logs in one place, error tracking in another, metrics/traces in a third, deployments in CI/CD.
+- **Unstructured plain-text logs:** real services often emit free-text log lines with a trace ID embedded in the message (`[trace_id=...]`) rather than clean JSON.
+- **Noisy streams:** health checks (`GET /health`, `GET /readyz`, `GET /metrics`) and repetitive errors quickly exhaust LLM context windows.
+- **Partial availability:** a single unreachable backend should not block an incident triage.
+- **Production safety:** on-call investigation tools must be strictly **read-only** (`readOnlyHint=True`, `destructiveHint=False`) with credentials loaded only from environment variables or standard provider auth.
+
+`rootcause-mcp` solves these in one pluggable MCP server:
+
+- **7 read-only MCP tools** + **2 MCP resources** + **3 incident workflow prompts**
+- **Parallel fan-out with partial-failure resilience** (`FanOutService`) — per-backend timeouts, capability gating, and structured `warnings` instead of crashing the whole call
+- **Plain-text aware noise filtering & template grouping** (`NoiseFilterService` + `LogTemplateService`) — drops probe noise, redacts secrets (`Authorization`, `api_key`), and collapses dynamic IDs/numbers into stable error signatures
+- **Token-safe response budgets** (`ResponseBudgetService`) — caps items, trims stack traces (keeping head + tail frames), downsamples dense metric series, and prioritizes root + error spans in traces
+- **Zero-core-change adapter plugins** via Python `entry_points` (`rootcause_mcp.adapters`)
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["MCP Client<br/>(Claude Code / Antigravity / Custom Agent)"]
+
+    subgraph Server["rootcause-mcp (Read-Only MCP Server)"]
+        direction TB
+        Surface["MCP Surface<br/>7 Tools · 2 Resources · 3 Prompts"]
+        Usecases["Async Investigation Usecases<br/>investigate_window · inspect_trace · search_logs · ..."]
+        Services["Core Domain Services<br/>FanOutService · NoiseFilterService · ResponseBudgetService"]
+        Registry["Adapter Registry<br/>built-ins + entry_points(rootcause_mcp.adapters)"]
+
+        Surface --> Usecases --> Services --> Registry
+    end
+
+    subgraph Backends["Observability & Deployment Backends (Read-Only)"]
+        LGTM["Grafana LGTM Adapter (Ready)<br/>Loki · Tempo · Prometheus · Grafana Annotations"]
+        Future["Planned / Custom Plugins<br/>GCP Cloud Logging · Sentry · AWS CloudWatch · GitHub Actions"]
+    end
+
+    Client <-->|"MCP stdio"| Surface
+    Registry -->|"httpx.AsyncClient + asyncio.gather"| LGTM
+    Registry -.->|"Plugin contract"| Future
+```
+
+---
+
+## Example Investigation
+
+With the local demo running the `bad_deploy` scenario, asking an MCP-connected assistant:
+
+> **User:** *"Why are customer orders failing right now, and did anything change after the last deploy?"*
+
+The agent calls `list_services`, `investigate_window`, `inspect_trace`, and `list_deployments`, then returns:
+
+> **Agent:** Customer orders (`POST /orders`) are failing because **`checkout-service` `v1.4.2`** throws `PaymentSigningKeyError` due to a missing `PAYMENT_SIGNING_KEY_V2` environment variable, returning HTTP `500` to `storefront-api` (which surfaces HTTP `502` to customers). `inventory-service` is healthy.
+>
+> | Service | Status | 5xx Ratio | p95 Latency | Top Error Signature |
+> | :--- | :--- | :--- | :--- | :--- |
+> | `checkout-service` | **CRITICAL** | ~75.4% | 4.8 ms (fast-fail) | `PaymentSigningKeyError: Missing required env var PAYMENT_SIGNING_KEY_V2 for payment_signer_v2 in v1.4.2 (order_id=<ID>)` |
+> | `storefront-api` | **CRITICAL** | ~43.0% | 47.3 ms | `Order ord-<ID> failed because checkout-service returned HTTP 500` |
+> | `inventory-service` | **HEALTHY** | 0.0% | 44.8 ms | *(0 errors)* |
+>
+> - **Correlated Trace ID:** `61460d8712c2a30db2c8756755e6074c` (links the `storefront-api` 502 span directly to the failing `payment.sign_request_v2` span and plain-text error log in `checkout-service`).
+> - **Deployment Correlation:** `checkout-service` `v1.4.2` (`commit 8c4d2a1`, actor `github-actions`, summary: *"switched payment gateway client to payment_signer_v2"*) was deployed right before errors spiked and p95 latency dropped from ~45 ms to ~4.8 ms (fast-fail before gateway call). Previous healthy release: `v1.4.1` (`commit 1d70e44`).
+> - **Recommended Remediation:**
+>   1. **Rollback** `checkout-service` to `v1.4.1` (`commit 1d70e44`) for immediate recovery.
+>   2. **Roll-forward:** inject `PAYMENT_SIGNING_KEY_V2` in production runtime config and redeploy `v1.4.2`.
+
+---
+
+## Quickstart
+
+### 1. Run the Local OpenTelemetry Demo (Docker Compose)
+
+The repository includes a self-contained demo stack (`grafana/otel-lgtm` + 3 instrumented FastAPI microservices + traffic generator + 5 failure scenarios). `checkout-service` intentionally emits **unstructured plain-text logs** with `[trace_id=...]` to mirror real-world services.
+
+```bash
+git clone https://github.com/rafaelwielewski/rootcause-mcp.git
+cd rootcause-mcp
+make setup
+
+# Start Grafana LGTM + storefront-api + checkout-service + inventory-service + traffic generator
+make demo-up
+
+# Verify connectivity to all configured backends
+uv run rootcause-mcp doctor --config demo/config.demo.yaml
+
+# Trigger an incident scenario
+make chaos ARGS='--scenario bad_deploy'
+```
+
+Available chaos scenarios: `normal`, `bad_deploy`, `downstream_timeout`, `latency_regression`, `poison_payload`, `traffic_surge`.
+
+Tear down the demo stack when finished:
+
+```bash
+make demo-down
+```
+
+### 2. Connect to Your MCP Client
+
+#### Claude Code (workspace `.mcp.json` or global install)
+
+The repo ships with a ready-to-use `.mcp.json` for the local demo. To install `rootcause-mcp` globally and register it across all workspaces:
+
+```bash
+uv tool install --editable /path/to/rootcause-mcp
+claude mcp add --scope user \
+  -e ROOTCAUSE_CONFIG=/path/to/your/rootcause.yaml \
+  rootcause -- rootcause-mcp
+```
+
+#### Antigravity CLI / IDE (`.agents/mcp_config.json` or `agy mcp add`)
+
+```bash
+agy mcp add rootcause -- \
+  uv --directory /path/to/rootcause-mcp run rootcause-mcp --config /path/to/your/rootcause.yaml
+```
+
+#### Claude Desktop (`claude_desktop_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "rootcause": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/path/to/rootcause-mcp",
+        "run",
+        "rootcause-mcp",
+        "--config",
+        "/path/to/your/rootcause.yaml"
+      ]
+    }
+  }
+}
+```
+
+### 3. CLI Utilities
+
+```bash
+rootcause-mcp --config config.yaml          # Start MCP stdio server (default)
+rootcause-mcp serve --config config.yaml    # Explicit serve subcommand
+rootcause-mcp validate-config --config config.yaml
+rootcause-mcp doctor --config config.yaml   # Check backend connectivity & capabilities
+```
+
+---
+
+## MCP Surface
+
+### Tools (All Read-Only)
+
+Every tool is annotated with `readOnlyHint=True`, `destructiveHint=False`, `idempotentHint=True`, and `openWorldHint=True`.
+
+| Tool | Purpose |
+| :--- | :--- |
+| `list_services` | List configured services, environments, mapped backends, and supported signal capabilities. |
+| `investigate_window` | Fast multi-signal triage snapshot: health status, 5xx ratio, request rate, p95 latency, grouped top errors, sample error/slow trace IDs, and recent deployments. |
+| `search_logs` | Query normalized logs across backends with noise filtering, secret redaction, template deduplication, and trace/text/severity filters. |
+| `list_error_groups` | Aggregate recurring errors across error trackers and plain-text/structured logs by normalized message template. |
+| `query_metrics` | Query normalized `request_rate`, `error_rate`, `latency_p95`, `throttles`, or custom read-only queries with baseline comparison. |
+| `inspect_trace` | Retrieve full span waterfall by 32-hex trace ID, identify error/bottleneck spans, and correlate logs across services. |
+| `list_deployments` | List recent release/deployment events (version, commit SHA, actor, timestamp) to correlate regressions. |
+
+### Resources
+
+| URI | Description |
+| :--- | :--- |
+| `service://catalog` | JSON catalog of all configured services, environments, backends, capabilities, and timeouts. |
+| `service://{name}/topology` | Detailed backend bindings, selectors, tags, owner, and capabilities for a single service. |
+
+### Prompts
+
+| Prompt | Workflow |
+| :--- | :--- |
+| `investigate_incident(service, window="30m")` | End-to-end incident triage combining topology, health snapshot, deployments, traces, and logs. |
+| `check_post_deploy(service, window="1h")` | Post-release verification comparing error rates, latency, and new error signatures before/after deploy. |
+| `diagnose_latency_spike(service, window="30m")` | Separates local slowdowns, downstream bottlenecks, and traffic saturation using metrics and slow traces. |
+
+---
+
+## Adapters & Roadmap
+
+| Adapter | Type ID | Signals Supported | Status |
+| :--- | :--- | :--- | :--- |
+| **Grafana LGTM** (Loki, Tempo, Prometheus, Grafana Annotations) | `lgtm` | `logs`, `errors`, `metrics`, `traces`, `deployments` | **Ready** |
+| **GCP Cloud Logging** | `gcp_logging` | `logs`, `errors` | Planned (Phase 2) |
+| **Sentry** | `sentry` | `errors`, `deployments` (releases) | Planned (Phase 2) |
+| **AWS CloudWatch** (Logs, Metrics, Alarms, API Gateway access logs) | `aws_cloudwatch` | `logs`, `errors`, `metrics` | Planned (Phase 3) |
+| **GitHub Actions Deployments** (read-only) | `github_actions` | `deployments` | Planned |
+| **Remote Streamable HTTP + OAuth** | — | Remote hosted MCP transport | Planned (Phase 4) |
+
+---
+
+## Writing a Custom Adapter Plugin
+
+Third-party packages can add new telemetry backends without modifying `rootcause-mcp` by registering an entry point in the `rootcause_mcp.adapters` group. An entry point can be either a `TelemetryAdapter` subclass or a factory callable `(name, BackendConfig, httpx.AsyncClient) -> TelemetryAdapter`:
+
+```toml
+# pyproject.toml of your plugin package
+[project.entry-points."rootcause_mcp.adapters"]
+my_backend = "my_plugin.adapter:MyBackendAdapter"
+```
+
+```python
+import httpx
+from rootcause_mcp.common.enums import AdapterCapability
+from rootcause_mcp.common.settings import BackendConfig
+from rootcause_mcp.domain.contracts.telemetry_adapter import LogQuery, TelemetryAdapter
+from rootcause_mcp.domain.entities.log_entry import LogEntry
+
+
+class MyBackendAdapter(TelemetryAdapter):
+    def __init__(self, name: str, config: BackendConfig, http_client: httpx.AsyncClient) -> None:
+        super().__init__(name)
+        self.__config = config
+        self.__http_client = http_client
+
+    @property
+    def backend_type(self) -> str:
+        return 'my_backend'
+
+    @property
+    def capabilities(self) -> frozenset[AdapterCapability]:
+        return frozenset({AdapterCapability.LOGS})
+
+    async def check_connectivity(self) -> bool:
+        resp = await self.__http_client.get(f"{self.__config.options['url']}/health")
+        return resp.status_code < 500
+
+    async def query_logs(self, query: LogQuery) -> list[LogEntry]:
+        ...
+```
+
+Unimplemented signal capabilities are automatically skipped by `FanOutService` (graceful degradation).
+
+---
+
+## Evaluation Benchmark
+
+`evals/` contains a reproducible 5-scenario benchmark against the live Docker Compose demo. Each scenario runs the investigating agent inside an isolated temporary directory with access **only** to `rootcause-mcp` (zero access to demo source code or scenario definitions), and scores the diagnosis deterministically against expected root-cause service, error/metric signatures, and 32-hex OpenTelemetry trace IDs.
+
+### Latest Live Results (`--runner agy`)
+
+| Scenario | Root Cause Simulated | Result | Score | Duration | Trace ID Cited |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `bad_deploy` | Missing `PAYMENT_SIGNING_KEY_V2` env var after `checkout-service` `v1.4.2` deploy | **PASS** | 100% | 57.5s | `61460d8712c2a30db2c8756755e6074c` |
+| `downstream_timeout` | External acquirer gateway timing out at 2600ms (> 2000ms storefront timeout) | **PASS** | 100% | 71.2s | `5f50bf6ad2163fea2f27005c4f84c5ae` |
+| `latency_regression` | Unindexed sequential scan on `warehouse_stock_ledger` (~1.1s p95, 0% 5xx) | **PASS** | 100% | 61.5s | `2181bdd49ede93d33c1c3d9a4450dc1f` |
+| `poison_payload` | Intermittent `ZeroDivisionError` for `SKU-LEGACY-BUNDLE-99` hidden in probe noise | **PASS** | 100% | 59.5s | `15a9ce845e4e8ceb4070b831a706ad2a` |
+| `traffic_surge` | Flash-sale bot burst hitting 8 req/s HTTP 429 rate limit on `storefront-api` | **PASS** | 100% | 75.4s | `4af1364e9787c16f15021b5f8e2e41ff` |
+
+**Overall:** `5/5 PASS (100.0%)`.
+
+### Running Evaluations Yourself
+
+`pytest` **never** calls external LLM APIs. Evaluations run only via explicit command, display an upfront token/cost estimate, support single-scenario runs, and save JSON + Markdown reports to `evals/results/`:
+
+```bash
+# Preview scenarios and estimated cost without running
+make eval ARGS='--runner anthropic --dry-run'
+
+# Run a single scenario with Anthropic API (requires ANTHROPIC_API_KEY + `uv sync --extra eval`)
+make eval ARGS='--runner anthropic --scenario bad_deploy'
+
+# Or run using local CLI subscriptions ($0 API cost)
+make eval ARGS='--runner agy --yes'
+make eval ARGS='--runner claude-cli --yes'
+```
+
+---
+
+## Configuration & Security
+
+Start from [`config.example.yaml`](config.example.yaml):
+
+- **Environment variable interpolation:** `${VAR_NAME}` and `${VAR_NAME:-default}` are expanded at load time — never commit tokens or API keys to YAML files.
+- **Strictly read-only:** no write, restart, rollback, or mutation endpoints are exposed or invoked.
+- **Built-in secret redaction:** `noise_filter.redact_patterns` masks bearer tokens and API keys before returning log snippets to the model.
+- **Clean stdio protocol:** all internal diagnostic logs go strictly to `stderr` so `stdout` stays valid JSON-RPC.
+
+---
+
+## Development
+
+```bash
+make setup       # Install dependencies with uv and install pre-commit hooks
+make test        # Run full pytest suite (enforces >=90% coverage, 100% offline)
+make lint        # Run clean-room check, ruff format/check, and isort
+make format      # Auto-format with ruff and isort
+make pre-commit  # Run all pre-commit hooks across the repository
+```
+
+---
+
+## License
+
+[MIT](LICENSE) — created by [Rafael Wielewski](https://github.com/rafaelwielewski).
