@@ -34,6 +34,9 @@ dependencies = [
 eval = [
     'anthropic>=2.23.0',
 ]
+gcp = [
+    'google-auth>=2.35.0',
+]
 
 [project.urls]
 Homepage = 'https://github.com/rafaelwielewski/rootcause-mcp'
@@ -45,6 +48,7 @@ rootcause-mcp = 'rootcause_mcp.presentation.cli.main:app'
 
 [project.entry-points.'rootcause_mcp.adapters']
 lgtm = 'rootcause_mcp.adapters.lgtm.adapter:LgtmAdapter'
+gcp_logging = 'rootcause_mcp.adapters.gcp_logging.adapter:GcpLoggingAdapter'
 
 [dependency-groups]
 dev = [

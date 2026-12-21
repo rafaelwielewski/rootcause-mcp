@@ -3,6 +3,7 @@ from importlib.metadata import entry_points
 
 import httpx
 
+from rootcause_mcp.adapters.gcp_logging.adapter import GcpLoggingAdapter
 from rootcause_mcp.adapters.lgtm.adapter import LgtmAdapter
 from rootcause_mcp.common.errors import ConfigurationError
 from rootcause_mcp.common.log import logger
@@ -17,8 +18,13 @@ def _build_lgtm(name: str, config: BackendConfig, http_client: httpx.AsyncClient
     return LgtmAdapter(name=name, config=config, http_client=http_client)
 
 
+def _build_gcp_logging(name: str, config: BackendConfig, http_client: httpx.AsyncClient) -> TelemetryAdapter:
+    return GcpLoggingAdapter(name=name, config=config, http_client=http_client)
+
+
 BUILTIN_ADAPTER_BUILDERS: dict[str, AdapterBuilder] = {
     'lgtm': _build_lgtm,
+    'gcp_logging': _build_gcp_logging,
 }
 
 
