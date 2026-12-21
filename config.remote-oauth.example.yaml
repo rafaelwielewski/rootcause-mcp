@@ -1,0 +1,56 @@
+version: 1
+default_environment: production
+
+# Remote Streamable HTTP example protected by OAuth 2.0 (RFC 7662 token introspection + RFC 9728 metadata).
+# Supported auth.mode values:
+#   - oauth_introspection : RFC 7662 introspection (Auth0, Okta, Keycloak, Dex, Entra ID)
+#   - jwt_jwks            : local RS256/ES256 JWT validation via JWKS URI (requires `uv sync --extra remote`)
+#   - static_bearer       : constant-time comparison against env-provided bearer tokens
+auth:
+  mode: oauth_introspection
+  issuer_url: ${OAUTH_ISSUER_URL}
+  resource_server_url: ${MCP_PUBLIC_URL:-https://rootcause.example.com/mcp}
+  introspection_url: ${OAUTH_INTROSPECTION_URL}
+  client_id: ${OAUTH_CLIENT_ID}
+  client_secret: ${OAUTH_CLIENT_SECRET}
+  required_scopes:
+    - rootcause:read
+  validate_token_resource: true
+  cache_ttl_seconds: 60
+  allowed_hosts:
+    - ${MCP_ALLOWED_HOST:-rootcause.example.com}
+
+backends:
+  local_lgtm:
+    type: lgtm
+    timeout_seconds: 8.0
+    options:
+      grafana_url: ${GRAFANA_URL:-http://otel-lgtm:3000}
+      loki_url: ${LOKI_URL:-http://otel-lgtm:3100}
+      tempo_url: ${TEMPO_URL:-http://otel-lgtm:3200}
+      prometheus_url: ${PROMETHEUS_URL:-http://otel-lgtm:9090}
+
+services:
+  checkout-service:
+    environment: production
+    description: Order checkout and payment authorization service.
+    backends:
+      - backend: local_lgtm
+        service_selector: checkout-service
+
+noise_filter:
+  min_severity: info
+  drop_patterns:
+    - 'GET /health'
+    - 'GET /readyz'
+    - 'GET /metrics'
+  redact_patterns:
+    - '(?i)(authorization:\s*bearer\s+)[A-Za-z0-9._\-]+'
+    - '(?i)(api[_-]?key\s*[=:]\s*)[^\s,;]+'
+  deduplicate_templates: true
+
+response_budget:
+  max_items: 25
+  max_characters: 12000
+  max_stacktrace_lines: 12
+  max_message_length: 400

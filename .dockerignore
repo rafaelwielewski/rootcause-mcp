@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+tests
+demo
+evals
+docs
+scripts
+*.local.yaml
+.env
+.env.*
+__pycache__
+*.pyc

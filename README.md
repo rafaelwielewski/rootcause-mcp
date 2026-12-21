@@ -59,7 +59,7 @@ flowchart LR
         Future["Planned / Custom Plugins<br/>GitHub Actions Deployments"]
     end
 
-    Client <-->|"MCP stdio"| Surface
+    Client <-->|"MCP stdio / Streamable HTTP + OAuth 2.0"| Surface
     Registry -->|"httpx.AsyncClient + asyncio.gather"| LGTM
     Registry -->|"httpx.AsyncClient + logging.read"| GCP
     Registry -->|"httpx.AsyncClient + Bearer"| Sentry
@@ -215,7 +215,7 @@ Every tool is annotated with `readOnlyHint=True`, `destructiveHint=False`, `idem
 | **Sentry** (Cloud & Self-Hosted: issues, latest event stacktraces/traces, releases) | `sentry` | `errors`, `deployments` (releases) | **Ready** |
 | **AWS CloudWatch** (Lambda logs, API Gateway access logs, Metrics, Alarms via `[aws]` extra) | `aws_cloudwatch` | `logs`, `errors`, `metrics`, `alerts` | **Ready** |
 | **GitHub Actions Deployments** (read-only) | `github_actions` | `deployments` | Planned |
-| **Remote Streamable HTTP + OAuth** | — | Remote hosted MCP transport | Planned (Phase 4) |
+| **Remote Streamable HTTP + OAuth 2.0** (RFC 9728 metadata, RFC 7662 introspection, JWKS JWT, static bearer) | — | Hosted MCP HTTP transport + `/healthz` | **Ready** |
 
 ---
 
@@ -297,9 +297,42 @@ make eval ARGS='--runner claude-cli --yes'
 
 ---
 
+## Remote Deployment (Streamable HTTP + OAuth 2.0)
+
+In addition to local `stdio`, `rootcause-mcp` runs as a stateless **Streamable HTTP** ASGI server protected by OAuth 2.0 (RFC 9728 Protected Resource Metadata + RFC 8707 resource validation + `required_scopes`), with three built-in verification modes:
+
+- `oauth_introspection` — RFC 7662 token introspection with TTL caching (Auth0, Okta, Keycloak, Dex, Entra ID; zero extra dependencies)
+- `jwt_jwks` — local RS256/ES256 JWT signature verification via JWKS URI (`uv sync --extra remote`)
+- `static_bearer` — constant-time comparison against env-provided bearer tokens
+
+```bash
+# Run locally over Streamable HTTP
+rootcause-mcp serve \
+  --transport streamable-http \
+  --host 0.0.0.0 \
+  --port 8000 \
+  --path /mcp \
+  --stateless \
+  --config config.remote-oauth.example.yaml
+
+# Or build and run the non-root container image (Cloud Run / Kubernetes / ECS ready)
+docker build -t rootcause-mcp:latest .
+docker run -p 8000:8000 \
+  -v "$(pwd)/config.remote-oauth.example.yaml:/etc/rootcause/config.yaml:ro" \
+  -e OAUTH_ISSUER_URL="https://idp.example.com" \
+  -e OAUTH_INTROSPECTION_URL="https://idp.example.com/oauth2/introspect" \
+  -e OAUTH_CLIENT_ID="rootcause-rs" \
+  -e OAUTH_CLIENT_SECRET="change-me" \
+  rootcause-mcp:latest
+```
+
+Public liveness endpoint: `GET /healthz`. OAuth Protected Resource Metadata: `GET /.well-known/oauth-protected-resource/mcp`.
+
+---
+
 ## Configuration & Security
 
-Start from [`config.example.yaml`](config.example.yaml) (Grafana LGTM), [`config.gcp-sentry.example.yaml`](config.gcp-sentry.example.yaml) (GCP Cloud Logging + Sentry), or [`config.aws.example.yaml`](config.aws.example.yaml) (AWS CloudWatch):
+Start from [`config.example.yaml`](config.example.yaml) (Grafana LGTM), [`config.gcp-sentry.example.yaml`](config.gcp-sentry.example.yaml) (GCP Cloud Logging + Sentry), [`config.aws.example.yaml`](config.aws.example.yaml) (AWS CloudWatch), or [`config.remote-oauth.example.yaml`](config.remote-oauth.example.yaml) (Remote Streamable HTTP + OAuth 2.0):
 
 - **Environment variable interpolation:** `${VAR_NAME}` and `${VAR_NAME:-default}` are expanded at load time — never commit tokens or API keys to YAML files.
 - **Strictly read-only:** no write, restart, rollback, or mutation endpoints are exposed or invoked.

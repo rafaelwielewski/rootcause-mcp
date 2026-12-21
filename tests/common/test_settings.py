@@ -167,3 +167,23 @@ def test_should_load_aws_example_config_with_default_region() -> None:
     assert cfg.backends['aws_logs_only'].options['enable_alerts'] is False
     assert 'payments-gateway' in cfg.services
     assert 'settlement-worker' in cfg.services
+
+
+def test_should_load_remote_oauth_example_config_with_environment_variables() -> None:
+    # Given
+    env = {
+        'OAUTH_ISSUER_URL': 'https://idp.example.com',
+        'OAUTH_INTROSPECTION_URL': 'https://idp.example.com/oauth2/introspect',
+        'OAUTH_CLIENT_ID': 'rootcause-rs',
+        'OAUTH_CLIENT_SECRET': 'super-secret',
+    }
+
+    # When
+    cfg = load_app_config(Path('config.remote-oauth.example.yaml'), env=env)
+
+    # Then
+    assert cfg.auth.mode == 'oauth_introspection'
+    assert cfg.auth.issuer_url == 'https://idp.example.com'
+    assert cfg.auth.required_scopes == ['rootcause:read']
+    assert cfg.auth.validate_token_resource is True
+    assert cfg.auth.allowed_hosts == ['rootcause.example.com']
