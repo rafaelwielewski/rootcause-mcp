@@ -136,3 +136,22 @@ def test_should_expose_claude_sonnet_5_5_as_default_eval_model() -> None:
 
     # Then
     assert settings.eval_model == 'claude-sonnet-5-5'
+
+
+def test_should_load_gcp_sentry_example_config_with_environment_variables() -> None:
+    # Given
+    env = {
+        'GCP_PROJECT_ID': 'example-prod-project',
+        'SENTRY_ORG': 'example-org',
+        'SENTRY_AUTH_TOKEN': 'sntrys_example_token',
+    }
+
+    # When
+    cfg = load_app_config(Path('config.gcp-sentry.example.yaml'), env=env)
+
+    # Then
+    assert set(cfg.backends.keys()) == {'gcp_prod', 'sentry_prod'}
+    assert cfg.backends['gcp_prod'].options['project_id'] == 'example-prod-project'
+    assert cfg.backends['sentry_prod'].options['organization'] == 'example-org'
+    assert 'core-api' in cfg.services
+    assert len(cfg.services['core-api'].backends) == 2

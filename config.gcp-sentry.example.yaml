@@ -1,0 +1,88 @@
+version: 1
+default_environment: production
+
+# Multi-backend example combining GCP Cloud Logging (read-only ADC or token) and Sentry.
+# Install the optional GCP auth dependency when using Application Default Credentials:
+#   uv sync --extra gcp
+backends:
+  gcp_prod:
+    type: gcp_logging
+    timeout_seconds: 10.0
+    options:
+      project_id: ${GCP_PROJECT_ID}
+      resource_type: gae_app
+      # Optional: leave auth_token unset to use Application Default Credentials (scope: logging.read).
+      # Optional: impersonate a dedicated read-only service account instead of using user credentials directly.
+      # impersonate_service_account: ${GCP_READONLY_SA:-}
+      # quota_project_id: ${GCP_QUOTA_PROJECT_ID:-}
+      extra_filter: 'NOT textPayload:"GET /health"'
+
+  sentry_prod:
+    type: sentry
+    timeout_seconds: 8.0
+    options:
+      organization: ${SENTRY_ORG}
+      auth_token: ${SENTRY_AUTH_TOKEN}
+      base_url: ${SENTRY_BASE_URL:-https://sentry.io}
+      environment: production
+      enrich_top_issues: 3
+
+services:
+  core-api:
+    environment: production
+    description: Backend REST API deployed on Google App Engine with Sentry error tracking.
+    owner: platform-team
+    tags: [backend, tier-1]
+    backends:
+      - backend: gcp_prod
+        service_selector: core-api
+        options:
+          resource_type: gae_app
+      - backend: sentry_prod
+        service_selector: core-api
+
+  worker-service:
+    environment: production
+    description: Asynchronous background job worker running on Cloud Run.
+    owner: platform-team
+    tags: [worker]
+    backends:
+      - backend: gcp_prod
+        service_selector: worker-service
+        options:
+          resource_type: cloud_run_revision
+
+  web-portal:
+    environment: production
+    description: Customer-facing web application monitored in Sentry.
+    owner: frontend-team
+    tags: [frontend]
+    backends:
+      - backend: sentry_prod
+        service_selector: web-portal
+
+  mobile-app:
+    environment: production
+    description: Cross-platform mobile client monitored in Sentry.
+    owner: mobile-team
+    tags: [mobile]
+    backends:
+      - backend: sentry_prod
+        service_selector: mobile-app
+
+noise_filter:
+  min_severity: info
+  drop_patterns:
+    - 'GET /health'
+    - 'GET /readyz'
+    - 'GET /_ah/warmup'
+  redact_patterns:
+    - '(?i)(authorization:\s*bearer\s+)[A-Za-z0-9._\-]+'
+    - '(?i)(api[_-]?key\s*[=:]\s*)[^\s,;]+'
+  deduplicate_templates: true
+
+response_budget:
+  max_items: 25
+  max_characters: 12000
+  max_stacktrace_lines: 12
+  max_message_length: 400
