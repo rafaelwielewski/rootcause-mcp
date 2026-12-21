@@ -1,0 +1,69 @@
+version: 1
+default_environment: production
+
+# AWS CloudWatch read-only example covering both full-telemetry services
+# (Lambda + API Gateway access logs + Metrics + Alarms) and Lambda-logs-only accounts.
+# Install the optional AWS dependency before running:
+#   uv sync --extra aws
+backends:
+  aws_full:
+    type: aws_cloudwatch
+    timeout_seconds: 10.0
+    options:
+      region: ${AWS_REGION:-us-east-1}
+      # Uses standard AWS credential chain (env vars, AWS_PROFILE, IAM role / OIDC).
+      # Optional: assume a dedicated read-only IAM role.
+      # profile_name: ${AWS_PROFILE:-}
+      # role_arn: ${AWS_READONLY_ROLE_ARN:-}
+      log_group_prefix: /aws/lambda
+      namespace: AWS/Lambda
+      enable_metrics: true
+      enable_alerts: true
+
+  aws_logs_only:
+    type: aws_cloudwatch
+    timeout_seconds: 10.0
+    options:
+      region: ${AWS_REGION:-us-east-1}
+      log_group_prefix: /aws/lambda
+      enable_metrics: false
+      enable_alerts: false
+
+services:
+  payments-gateway:
+    environment: production
+    description: Serverless Lambda + API Gateway service with CloudWatch Metrics, Alarms, and access logs.
+    owner: payments-team
+    tags: [serverless, tier-1]
+    backends:
+      - backend: aws_full
+        service_selector: payments-gateway-prod
+        options:
+          access_log_group: /aws/apigateway/payments-gateway-prod
+          alarm_name_prefix: payments-gateway-prod-
+
+  settlement-worker:
+    environment: production
+    description: Background Lambda processor where only CloudWatch Logs are enabled (graceful degradation).
+    owner: platform-team
+    tags: [serverless, worker]
+    backends:
+      - backend: aws_logs_only
+        service_selector: settlement-worker-prod
+
+noise_filter:
+  min_severity: info
+  drop_patterns:
+    - '^START RequestId:'
+    - '^END RequestId:'
+    - 'GET /health'
+  redact_patterns:
+    - '(?i)(authorization:\s*bearer\s+)[A-Za-z0-9._\-]+'
+    - '(?i)(api[_-]?key\s*[=:]\s*)[^\s,;]+'
+  deduplicate_templates: true
+
+response_budget:
+  max_items: 25
+  max_characters: 12000
+  max_stacktrace_lines: 12
+  max_message_length: 400

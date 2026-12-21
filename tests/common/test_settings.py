@@ -155,3 +155,15 @@ def test_should_load_gcp_sentry_example_config_with_environment_variables() -> N
     assert cfg.backends['sentry_prod'].options['organization'] == 'example-org'
     assert 'core-api' in cfg.services
     assert len(cfg.services['core-api'].backends) == 2
+
+
+def test_should_load_aws_example_config_with_default_region() -> None:
+    # Given / When
+    cfg = load_app_config(Path('config.aws.example.yaml'), env={})
+
+    # Then
+    assert set(cfg.backends.keys()) == {'aws_full', 'aws_logs_only'}
+    assert cfg.backends['aws_full'].options['region'] == 'us-east-1'
+    assert cfg.backends['aws_logs_only'].options['enable_alerts'] is False
+    assert 'payments-gateway' in cfg.services
+    assert 'settlement-worker' in cfg.services

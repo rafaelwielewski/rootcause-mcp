@@ -55,13 +55,15 @@ flowchart LR
         LGTM["Grafana LGTM Adapter (Ready)<br/>Loki · Tempo · Prometheus · Grafana Annotations"]
         GCP["GCP Cloud Logging Adapter (Ready)<br/>Cloud Logging REST v2 (ADC / logging.read)"]
         Sentry["Sentry Adapter (Ready)<br/>Issues · Latest Events · Releases"]
-        Future["Planned / Custom Plugins<br/>AWS CloudWatch · GitHub Actions"]
+        AWS["AWS CloudWatch Adapter (Ready)<br/>Logs · API GW Access Logs · Metrics · Alarms"]
+        Future["Planned / Custom Plugins<br/>GitHub Actions Deployments"]
     end
 
     Client <-->|"MCP stdio"| Surface
     Registry -->|"httpx.AsyncClient + asyncio.gather"| LGTM
     Registry -->|"httpx.AsyncClient + logging.read"| GCP
     Registry -->|"httpx.AsyncClient + Bearer"| Sentry
+    Registry -->|"boto3 (to_thread, read-only)"| AWS
     Registry -.->|"Plugin contract"| Future
 ```
 
@@ -211,7 +213,7 @@ Every tool is annotated with `readOnlyHint=True`, `destructiveHint=False`, `idem
 | **Grafana LGTM** (Loki, Tempo, Prometheus, Grafana Annotations) | `lgtm` | `logs`, `errors`, `metrics`, `traces`, `deployments` | **Ready** |
 | **GCP Cloud Logging** (REST v2, ADC `logging.read` via `[gcp]` extra or env token) | `gcp_logging` | `logs`, `errors` | **Ready** |
 | **Sentry** (Cloud & Self-Hosted: issues, latest event stacktraces/traces, releases) | `sentry` | `errors`, `deployments` (releases) | **Ready** |
-| **AWS CloudWatch** (Logs, Metrics, Alarms, API Gateway access logs) | `aws_cloudwatch` | `logs`, `errors`, `metrics` | Planned (Phase 3) |
+| **AWS CloudWatch** (Lambda logs, API Gateway access logs, Metrics, Alarms via `[aws]` extra) | `aws_cloudwatch` | `logs`, `errors`, `metrics`, `alerts` | **Ready** |
 | **GitHub Actions Deployments** (read-only) | `github_actions` | `deployments` | Planned |
 | **Remote Streamable HTTP + OAuth** | — | Remote hosted MCP transport | Planned (Phase 4) |
 
@@ -297,7 +299,7 @@ make eval ARGS='--runner claude-cli --yes'
 
 ## Configuration & Security
 
-Start from [`config.example.yaml`](config.example.yaml) (Grafana LGTM) or [`config.gcp-sentry.example.yaml`](config.gcp-sentry.example.yaml) (multi-backend GCP Cloud Logging + Sentry):
+Start from [`config.example.yaml`](config.example.yaml) (Grafana LGTM), [`config.gcp-sentry.example.yaml`](config.gcp-sentry.example.yaml) (GCP Cloud Logging + Sentry), or [`config.aws.example.yaml`](config.aws.example.yaml) (AWS CloudWatch):
 
 - **Environment variable interpolation:** `${VAR_NAME}` and `${VAR_NAME:-default}` are expanded at load time — never commit tokens or API keys to YAML files.
 - **Strictly read-only:** no write, restart, rollback, or mutation endpoints are exposed or invoked.
