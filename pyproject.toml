@@ -10,7 +10,21 @@ readme = 'README.md'
 license = 'MIT'
 requires-python = '>=3.12'
 authors = [{ name = 'Rafael Wielewski' }]
-keywords = ['mcp', 'observability', 'opentelemetry', 'incident-response', 'sre', 'grafana', 'loki', 'tempo', 'prometheus']
+keywords = [
+    'mcp',
+    'observability',
+    'opentelemetry',
+    'incident-response',
+    'sre',
+    'grafana',
+    'loki',
+    'tempo',
+    'prometheus',
+    'cloud-logging',
+    'sentry',
+    'cloudwatch',
+    'oauth2',
+]
 classifiers = [
     'Development Status :: 4 - Beta',
     'Intended Audience :: Developers',

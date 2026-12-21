@@ -2,6 +2,7 @@
 
 > **OpenTelemetry standardized how we emit telemetry. `rootcause-mcp` standardizes how AI agents query it.**
 
+[![CI](https://github.com/rafaelwielewski/rootcause-mcp/actions/workflows/ci.yaml/badge.svg)](https://github.com/rafaelwielewski/rootcause-mcp/actions/workflows/ci.yaml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-2.x%20Read--Only-6B46C1)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2EA44F)](LICENSE)
@@ -170,6 +171,8 @@ rootcause-mcp serve --config config.yaml    # Explicit serve subcommand
 rootcause-mcp validate-config --config config.yaml
 rootcause-mcp doctor --config config.yaml   # Check backend connectivity & capabilities
 ```
+
+Optional extras (install only what you need): `uv sync --extra gcp` (Google ADC), `uv sync --extra aws` (`boto3`), `uv sync --extra remote` (`PyJWT[crypto]` for JWKS), `uv sync --extra eval` (Anthropic SDK for `make eval --runner anthropic`).
 
 ---
 

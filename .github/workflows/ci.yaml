@@ -9,6 +9,10 @@ on:
 jobs:
   quality-and-tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.13']
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,20 +22,29 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python 3.12
-        run: uv python install 3.12
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --locked --group dev
+        run: uv sync --locked --group dev --python ${{ matrix.python-version }}
 
       - name: Verify clean-room policy (no reference project names)
-        run: uv run python scripts/check_clean_room.py --all
+        run: uv run --python ${{ matrix.python-version }} python scripts/check_clean_room.py --all
 
       - name: Check formatting and lint
         run: |
-          uv run ruff format --check src tests scripts
-          uv run ruff check src tests scripts
-          uv run isort --check-only src tests scripts
+          uv run --python ${{ matrix.python-version }} ruff format --check src tests scripts demo evals
+          uv run --python ${{ matrix.python-version }} ruff check src tests scripts demo evals
+          uv run --python ${{ matrix.python-version }} isort --check-only src tests scripts demo evals
 
       - name: Run test suite with >=90% coverage gate
-        run: uv run pytest -vv
+        run: uv run --python ${{ matrix.python-version }} pytest -vv
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify remote container image builds cleanly
+        run: docker build --tag rootcause-mcp:ci .
