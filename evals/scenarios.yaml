@@ -1,0 +1,82 @@
+version: 1
+scenarios:
+  - id: bad_deploy
+    title: Bad Deploy (Missing Env Var in v1.4.2)
+    prompt: >
+      Customer orders are failing right now. Investigate what is failing, whether anything changed after the most recent deploy,
+      and what action we should take to recover.
+    settle_seconds: 22
+    expected:
+      root_cause_service: checkout-service
+      cause_groups:
+        - ['PaymentSigningKeyError', 'PAYMENT_SIGNING_KEY_V2']
+        - ['v1.4.2', '8c4d2a1']
+        - ['rollback', 'v1.4.1', 'env var', 'environment variable']
+      evidence_groups:
+        - ['payment_signer_v2', 'PAYMENT_SIGNING_KEY_V2']
+        - ['checkout-service']
+      require_trace_id: true
+
+  - id: downstream_timeout
+    title: Downstream Payment Acquirer Timeout
+    prompt: >
+      Orders are timing out with 504 errors at the storefront. Determine whether this is an internal bug, a recent deployment,
+      or a downstream dependency failure, and provide supporting trace and log evidence.
+    settle_seconds: 24
+    expected:
+      root_cause_service: checkout-service
+      cause_groups:
+        - ['PaymentGatewayTimeoutError', 'acquirer', 'api.acquirer-payments.example']
+        - ['timeout', 'timed out', '504']
+      evidence_groups:
+        - ['2600', '2000', '2.6', '2.0']
+        - ['acquirer-payments', 'api.acquirer-payments.example', 'authorizations']
+      require_trace_id: true
+
+  - id: latency_regression
+    title: Silent Database Latency Regression (Zero 5xx)
+    prompt: >
+      Users are complaining that browsing the catalog and placing orders became very slow, even though there are no 5xx alerts.
+      Pinpoint which service and operation is causing the slowdown and why.
+    settle_seconds: 24
+    expected:
+      root_cause_service: inventory-service
+      cause_groups:
+        - ['warehouse_stock_ledger', 'sequential scan', 'unindexed', 'db.scan_warehouse_ledger_unindexed']
+        - ['index', 'idx_warehouse_ledger_sku_created_at', 'scan']
+      evidence_groups:
+        - ['inventory-service']
+        - ['db.scan_warehouse_ledger_unindexed', 'warehouse_stock_ledger', '184200', '148000']
+      require_trace_id: true
+
+  - id: poison_payload
+    title: Poison Payload Hidden in Health Probe Noise
+    prompt: >
+      Support reports intermittent checkout failures affecting only a small subset of orders, while dashboards look mostly green
+      and logs are noisy. Find the exact root cause and affected input.
+    settle_seconds: 24
+    expected:
+      root_cause_service: inventory-service
+      cause_groups:
+        - ['ZeroDivisionError', 'division by zero']
+        - ['SKU-LEGACY-BUNDLE-99']
+      evidence_groups:
+        - ['unit_weight_grams', 'calculate_shipping_allocation', 'shipping']
+        - ['inventory-service']
+      require_trace_id: true
+
+  - id: traffic_surge
+    title: Flash-Sale Bot Traffic Surge & HTTP 429 Throttling
+    prompt: >
+      Customers report getting rejected when trying to browse the catalog and place orders. Investigate whether backend services
+      are broken or if we are experiencing traffic saturation / rate limiting.
+    settle_seconds: 22
+    expected:
+      root_cause_service: storefront-api
+      cause_groups:
+        - ['429', 'RateLimitExceeded', 'rate limit', 'throttl']
+        - ['traffic', 'surge', 'burst', 'bot', 'flash-sale', 'rate_limit_exceeded']
+      evidence_groups:
+        - ['storefront-api']
+        - ['8req/s', '8 req/s', '8 requests', '429', 'flash-sale-bot', 'RateLimitExceeded']
+      require_trace_id: false

@@ -16,13 +16,13 @@ clean-room:
 	@uv run python scripts/check_clean_room.py --all
 
 lint: clean-room
-	@uv run ruff format --check src tests scripts demo
-	@uv run ruff check src tests scripts demo
-	@uv run isort --check-only src tests scripts demo
+	@uv run ruff format --check src tests scripts demo evals
+	@uv run ruff check src tests scripts demo evals
+	@uv run isort --check-only src tests scripts demo evals
 
 format:
-	@uv run ruff format src tests scripts demo
-	@uv run isort src tests scripts demo
+	@uv run ruff format src tests scripts demo evals
+	@uv run isort src tests scripts demo evals
 
 pre-commit:
 	@uv run pre-commit run --all-files
@@ -35,7 +35,7 @@ test:
 	@uv run pytest -vv
 
 # ==============================================================================
-# DEMO & EVALUATION (populated in Steps 2-6)
+# DEMO & EVALUATION
 # ==============================================================================
 
 demo-up:
@@ -48,8 +48,7 @@ chaos:
 	@uv run python demo/services/traffic_and_chaos.py $(ARGS)
 
 eval:
-	@uv sync --group dev --extra eval
-	@uv run python evals/run_eval.py $(ARGS)
+	@uv run python -m evals.run_eval $(ARGS)
 
 # ==============================================================================
 # HELP
