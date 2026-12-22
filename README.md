@@ -295,7 +295,7 @@ Prompts are deliberately neutral: they describe the symptom a user would report,
 | `poison_payload` | Intermittent `ZeroDivisionError` for `SKU-LEGACY-BUNDLE-99` hidden in probe noise | FAIL | 50% | 22.6s | `5a949338b7992168367c0174632031fe` |
 | `traffic_surge` | Flash-sale bot burst hitting 8 req/s HTTP 429 rate limit on `storefront-api` | **PASS** | 100% | 19.9s | `0607d4a592cf9e7e01d66f809e2b41ed` |
 
-**Overall:** `4/5 PASS (90.0%)`. Full report: [`evals/results/latest_summary.md`](evals/results/latest_summary.md).
+**Overall:** `4/5 PASS (90.0%)`.
 
 **Why `poison_payload` failed:** scenarios run back to back against the same stack, and the investigation looked at the last hour. The much louder `bad_deploy` errors from minutes earlier were still in that window, so the agent diagnosed the previous incident instead of the small, input-specific one. This is a known limitation of the harness (no telemetry isolation between scenarios), kept in the results on purpose.
 
