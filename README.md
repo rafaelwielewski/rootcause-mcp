@@ -129,15 +129,15 @@ make demo-down
 
 #### Claude Code (workspace `.mcp.json` or global install)
 
-The repo ships with a ready-to-use `.mcp.json` for the local demo. To register the published package across all workspaces (no clone needed):
+The repo ships with a ready-to-use `.mcp.json` for the local demo. To register it across all workspaces straight from GitHub (no clone needed):
 
 ```bash
 claude mcp add --scope user \
   -e ROOTCAUSE_CONFIG=/path/to/your/rootcause.yaml \
-  rootcause -- uvx rootcause-mcp
+  rootcause -- uvx --from git+https://github.com/rafaelwielewski/rootcause-mcp rootcause-mcp
 ```
 
-Optional backends ship as extras, e.g. `uvx --from 'rootcause-mcp[gcp,aws]' rootcause-mcp`.
+Optional backends ship as extras, e.g. `uvx --from 'rootcause-mcp[gcp,aws] @ git+https://github.com/rafaelwielewski/rootcause-mcp' rootcause-mcp`.
 
 From a local checkout instead:
 
