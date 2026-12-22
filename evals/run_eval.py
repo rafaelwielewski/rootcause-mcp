@@ -224,7 +224,7 @@ async def run_with_claude_cli(
             '--mcp-config',
             str(mcp_file),
             '--allowedTools',
-            'mcp__rootcause__*',
+            'mcp__rootcause',
         ]
         if model and model != 'default':
             cmd.extend(['--model', model])
@@ -434,7 +434,7 @@ async def run_evaluation(args: argparse.Namespace) -> int:
         selected = all_scenarios
 
     runtime = RuntimeSettings()
-    resolved_model = args.model or (runtime.eval_model if args.runner == 'anthropic' else 'default')
+    resolved_model = args.model or (runtime.eval_model if args.runner in ('anthropic', 'claude-cli') else 'default')
     estimate = estimate_run_cost(
         num_scenarios=len(selected),
         model=resolved_model,
@@ -551,7 +551,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default='anthropic',
         help='Execution backend: anthropic API, local agy CLI, or local claude CLI.',
     )
-    parser.add_argument('--model', default=None, help='Model name override (defaults to EVAL_MODEL for anthropic).')
+    parser.add_argument('--model', default=None, help='Model name override (defaults to EVAL_MODEL for anthropic and claude-cli).')
     parser.add_argument('--max-turns', type=int, default=8, help='Maximum agent turns per scenario (anthropic runner).')
     parser.add_argument('--max-tokens', type=int, default=2048, help='Maximum output tokens per turn (anthropic runner).')
     parser.add_argument('--max-budget-usd', type=float, default=2.0, help='Hard USD cap for anthropic API runs.')

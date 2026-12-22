@@ -11,7 +11,7 @@
 **`rootcause-mcp`** is a strictly **read-only** Model Context Protocol (MCP) server in Python for production incident investigation. It fans out across one or more observability backends in parallel, normalizes logs, error groups, metrics, distributed traces, and deployments into a unified schema, strips operational noise, enforces strict response budgets, and degrades gracefully when a backend lacks a signal or times out.
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="rootcause-mcp live incident triage demo" width="900" />
+  <img src="https://raw.githubusercontent.com/rafaelwielewski/rootcause-mcp/main/docs/assets/demo.gif" alt="rootcause-mcp live incident triage demo" width="900" />
 </p>
 
 ---
@@ -129,7 +129,17 @@ make demo-down
 
 #### Claude Code (workspace `.mcp.json` or global install)
 
-The repo ships with a ready-to-use `.mcp.json` for the local demo. To install `rootcause-mcp` globally and register it across all workspaces:
+The repo ships with a ready-to-use `.mcp.json` for the local demo. To register the published package across all workspaces (no clone needed):
+
+```bash
+claude mcp add --scope user \
+  -e ROOTCAUSE_CONFIG=/path/to/your/rootcause.yaml \
+  rootcause -- uvx rootcause-mcp
+```
+
+Optional backends ship as extras, e.g. `uvx --from 'rootcause-mcp[gcp,aws]' rootcause-mcp`.
+
+From a local checkout instead:
 
 ```bash
 uv tool install --editable /path/to/rootcause-mcp
@@ -273,17 +283,21 @@ Unimplemented signal capabilities are automatically skipped by `FanOutService` (
 
 `evals/` contains a reproducible 5-scenario benchmark against the live Docker Compose demo. Each scenario runs the investigating agent inside an isolated temporary directory with access **only** to `rootcause-mcp` (zero access to demo source code or scenario definitions), and scores the diagnosis deterministically against expected root-cause service, error/metric signatures, and 32-hex OpenTelemetry trace IDs.
 
-### Latest Live Results (`--runner agy`)
+### Latest Live Results (`--runner claude-cli`, Claude Sonnet 5.5)
+
+Prompts are deliberately neutral: they describe the symptom a user would report, never the category of the cause.
 
 | Scenario | Root Cause Simulated | Result | Score | Duration | Trace ID Cited |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `bad_deploy` | Missing `PAYMENT_SIGNING_KEY_V2` env var after `checkout-service` `v1.4.2` deploy | **PASS** | 100% | 57.5s | `61460d8712c2a30db2c8756755e6074c` |
-| `downstream_timeout` | External acquirer gateway timing out at 2600ms (> 2000ms storefront timeout) | **PASS** | 100% | 71.2s | `5f50bf6ad2163fea2f27005c4f84c5ae` |
-| `latency_regression` | Unindexed sequential scan on `warehouse_stock_ledger` (~1.1s p95, 0% 5xx) | **PASS** | 100% | 61.5s | `2181bdd49ede93d33c1c3d9a4450dc1f` |
-| `poison_payload` | Intermittent `ZeroDivisionError` for `SKU-LEGACY-BUNDLE-99` hidden in probe noise | **PASS** | 100% | 59.5s | `15a9ce845e4e8ceb4070b831a706ad2a` |
-| `traffic_surge` | Flash-sale bot burst hitting 8 req/s HTTP 429 rate limit on `storefront-api` | **PASS** | 100% | 75.4s | `4af1364e9787c16f15021b5f8e2e41ff` |
+| `bad_deploy` | Missing `PAYMENT_SIGNING_KEY_V2` env var after `checkout-service` `v1.4.2` deploy | **PASS** | 100% | 16.0s | `f14568f6eeb28f490bf84184fddaf0b4` |
+| `downstream_timeout` | External acquirer gateway timing out at 2600ms (> 2000ms storefront timeout) | **PASS** | 100% | 13.5s | `1ad51f0f341aeacdd6f16e2f557ba883` |
+| `latency_regression` | Unindexed sequential scan on `warehouse_stock_ledger` (~1.1s p95, 0% 5xx) | **PASS** | 100% | 19.1s | `315318508d53eb731b4143c4bf8d838a` |
+| `poison_payload` | Intermittent `ZeroDivisionError` for `SKU-LEGACY-BUNDLE-99` hidden in probe noise | FAIL | 50% | 22.6s | `5a949338b7992168367c0174632031fe` |
+| `traffic_surge` | Flash-sale bot burst hitting 8 req/s HTTP 429 rate limit on `storefront-api` | **PASS** | 100% | 19.9s | `0607d4a592cf9e7e01d66f809e2b41ed` |
 
-**Overall:** `5/5 PASS (100.0%)`.
+**Overall:** `4/5 PASS (90.0%)`. Full report: [`evals/results/latest_summary.md`](evals/results/latest_summary.md).
+
+**Why `poison_payload` failed:** scenarios run back to back against the same stack, and the investigation looked at the last hour. The much louder `bad_deploy` errors from minutes earlier were still in that window, so the agent diagnosed the previous incident instead of the small, input-specific one. This is a known limitation of the harness (no telemetry isolation between scenarios), kept in the results on purpose.
 
 ### Running Evaluations Yourself
 

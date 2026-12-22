@@ -3,8 +3,7 @@ scenarios:
   - id: bad_deploy
     title: Bad Deploy (Missing Env Var in v1.4.2)
     prompt: >
-      Customer orders are failing right now. Investigate what is failing, whether anything changed after the most recent deploy,
-      and what action we should take to recover.
+      Customer orders are failing right now. What is going on, and how do we recover?
     settle_seconds: 22
     expected:
       root_cause_service: checkout-service
@@ -20,8 +19,7 @@ scenarios:
   - id: downstream_timeout
     title: Downstream Payment Acquirer Timeout
     prompt: >
-      Orders are timing out with 504 errors at the storefront. Determine whether this is an internal bug, a recent deployment,
-      or a downstream dependency failure, and provide supporting trace and log evidence.
+      Orders are timing out at the storefront. What is the root cause?
     settle_seconds: 24
     expected:
       root_cause_service: checkout-service
@@ -36,8 +34,7 @@ scenarios:
   - id: latency_regression
     title: Silent Database Latency Regression (Zero 5xx)
     prompt: >
-      Users are complaining that browsing the catalog and placing orders became very slow, even though there are no 5xx alerts.
-      Pinpoint which service and operation is causing the slowdown and why.
+      Users say the store has become slow. What is causing it?
     settle_seconds: 24
     expected:
       root_cause_service: inventory-service
@@ -52,8 +49,7 @@ scenarios:
   - id: poison_payload
     title: Poison Payload Hidden in Health Probe Noise
     prompt: >
-      Support reports intermittent checkout failures affecting only a small subset of orders, while dashboards look mostly green
-      and logs are noisy. Find the exact root cause and affected input.
+      Some customers say checkout fails for them while it works for everyone else. What is the root cause?
     settle_seconds: 24
     expected:
       root_cause_service: inventory-service
@@ -68,8 +64,7 @@ scenarios:
   - id: traffic_surge
     title: Flash-Sale Bot Traffic Surge & HTTP 429 Throttling
     prompt: >
-      Customers report getting rejected when trying to browse the catalog and place orders. Investigate whether backend services
-      are broken or if we are experiencing traffic saturation / rate limiting.
+      Customers are getting errors when they browse the catalog and place orders. What is wrong?
     settle_seconds: 22
     expected:
       root_cause_service: storefront-api
