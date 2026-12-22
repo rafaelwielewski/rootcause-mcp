@@ -2,6 +2,8 @@
 
 > **OpenTelemetry standardized how we emit telemetry. `rootcause-mcp` standardizes how AI agents query it.**
 
+Designed by me, implemented with AI coding agents (Antigravity and Claude Code), and validated with an automated test suite and a live evaluation benchmark.
+
 [![CI](https://github.com/rafaelwielewski/rootcause-mcp/actions/workflows/ci.yaml/badge.svg)](https://github.com/rafaelwielewski/rootcause-mcp/actions/workflows/ci.yaml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-2.x%20Read--Only-6B46C1)](https://modelcontextprotocol.io/)
